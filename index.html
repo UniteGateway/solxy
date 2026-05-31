@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
+    <title>SolXY</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <meta name="theme-color" content="#ff6a1a" />
+    <style>
+      #solix-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 99999;
+        overflow: hidden;
+        background: #2a8085;
+        color: #e8f2f3;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        transition: opacity 600ms ease-out;
+        pointer-events: all;
+      }
+      #solix-splash.fade-out { opacity: 0; pointer-events: none; }
+      #solix-splash .bg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        object-position: center;
+        pointer-events: none;
+      }
+      #solix-splash .scrim {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 45%;
+        background: linear-gradient(to bottom, rgba(20, 50, 55, 0) 0%, rgba(10, 25, 30, 0.55) 100%);
+        pointer-events: none;
+      }
+      #solix-splash .stack {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 7%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+        z-index: 2;
+      }
+      #solix-splash .brand {
+        display: inline-flex;
+        align-items: baseline;
+        font-size: 40px;
+        color: #ff6a1a;
+        text-shadow: 0 2px 18px rgba(0, 0, 0, 0.45), 0 0 28px rgba(255, 106, 26, 0.35);
+      }
+      #solix-splash .brand .n-sol {
+        font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+      }
+      #solix-splash .brand .n-xy {
+        font-family: ui-monospace, SFMono-Regular, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+        font-weight: 800;
+        letter-spacing: 0.14em;
+        margin-left: 0.12em;
+      }
+      #solix-splash .tagline {
+        font-size: 10px;
+        letter-spacing: 0.32em;
+        text-transform: uppercase;
+        color: rgba(232, 242, 243, 0.78);
+        text-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+        margin-top: -6px;
+      }
+      #solix-splash .spinner {
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        border: 2px solid rgba(255, 106, 26, 0.22);
+        border-top-color: #ff6a1a;
+        animation: solix-spin 0.9s linear infinite;
+      }
+      @keyframes solix-spin { to { transform: rotate(360deg); } }
+      #solix-splash .progress {
+        width: 240px;
+        height: 4px;
+        background: rgba(255, 255, 255, 0.18);
+        border-radius: 999px;
+        overflow: hidden;
+        opacity: 0;
+        transition: opacity 400ms ease-out;
+      }
+      #solix-splash.show-progress .progress { opacity: 1; }
+      #solix-splash .progress > div {
+        height: 100%;
+        width: 0%;
+        background: #ff6a1a;
+        transition: width 400ms ease-out;
+        box-shadow: 0 0 12px rgba(255, 106, 26, 0.55);
+      }
+      #solix-splash .status {
+        font-size: 10px;
+        letter-spacing: 0.25em;
+        text-transform: uppercase;
+        color: rgba(232, 242, 243, 0.75);
+        text-shadow: 0 1px 5px rgba(0, 0, 0, 0.45);
+        min-height: 1em;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="solix-splash" role="status" aria-live="polite">
+      <picture>
+        <source media="(orientation: portrait)" srcset="/splash-portrait.webp" />
+        <img class="bg" src="/splash-landscape.webp" alt="" />
+      </picture>
+      <div class="scrim" aria-hidden="true"></div>
+      <div class="stack">
+        <div class="brand"><span class="n-sol">Sol</span><span class="n-xy">XY</span></div>
+        <div class="tagline">Solar shadow simulator</div>
+        <div class="spinner" aria-hidden="true"></div>
+        <div class="progress" aria-hidden="true"><div></div></div>
+        <div class="status">Initializing</div>
+      </div>
+    </div>
+    <div id="app"></div>
+    <script>
+      (function () {
+        var t0 = performance.now();
+        var MIN_MS = 3000;
+        var SHOW_PROGRESS_AT_MS = 3000;
+        var SAFETY_MS = 30000;
+        var el = document.getElementById('solix-splash');
+        var bar = el.querySelector('.progress > div');
+        var status = el.querySelector('.status');
+        var ready = false;
+        var progress = 0;
+        setTimeout(function () {
+          if (!ready) el.classList.add('show-progress');
+        }, SHOW_PROGRESS_AT_MS);
+        function setProgress(frac, label) {
+          if (typeof frac === 'number') {
+            progress = Math.max(progress, Math.min(1, frac));
+            bar.style.width = (progress * 100) + '%';
+          }
+          if (label) status.textContent = label;
+        }
+        function dismiss() {
+          el.classList.add('fade-out');
+          setTimeout(function () {
+            if (el && el.parentNode) el.parentNode.removeChild(el);
+          }, 700);
+        }
+        function done() {
+          if (ready) return;
+          ready = true;
+          setProgress(1, 'Ready');
+          var wait = Math.max(0, MIN_MS - (performance.now() - t0));
+          setTimeout(dismiss, wait);
+        }
+        setTimeout(function () { if (!ready) done(); }, SAFETY_MS);
+        window.__solixSplash = { setProgress: setProgress, done: done };
+        setProgress(0.05, 'Loading');
+      })();
+    </script>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

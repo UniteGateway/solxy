@@ -1,0 +1,30 @@
+# SolXY release signing config template.
+#
+# Copy this to `key.properties` (gitignored) in the same directory, then fill
+# in your actual values. The build.gradle reads this file via
+# `rootProject.file('key.properties')` and wires it into
+# `signingConfigs.release`.
+#
+# Generate the keystore once:
+#
+#   cd solar-sim/android
+#   $JAVA_HOME/bin/keytool -genkey -v \
+#     -keystore app/solxy-upload.keystore \
+#     -alias solxy-upload \
+#     -keyalg RSA -keysize 2048 -validity 10000 \
+#     -storetype PKCS12
+#
+# Then back the keystore up somewhere safe — losing it means you can never
+# ship updates to the same app on Play Store. Treat it like a private key.
+
+# Path to the keystore, relative to solar-sim/android/
+storeFile=app/solxy-upload.keystore
+
+# Keystore password (set during keytool -genkey)
+storePassword=CHANGEME
+
+# Key alias inside the keystore
+keyAlias=solxy-upload
+
+# Key password (usually same as storePassword unless you explicitly split them)
+keyPassword=CHANGEME

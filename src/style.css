@@ -1,0 +1,2549 @@
+:root {
+  --bg: #f4f6f9;
+  --panel: #ffffff;
+  --panel-elev: #fafbfd;
+  --border: #e4e8ee;
+  --border-strong: #cdd3dc;
+  --text: #0f1419;
+  --muted: #6b7480;
+  --accent: #ff6a1a;
+  --accent-hover: #ff8133;
+  --accent-soft: #fff1e6;
+  --accent-line: rgba(255, 106, 26, 0.5);
+  --hud-bg: rgba(255, 255, 255, 0.92);
+  --check-fg: #ffffff;
+  --thumb-ring: #ffffff;
+  --shadow-sm: 0 1px 2px rgba(15, 20, 25, 0.05);
+  --shadow-md: 0 1px 2px rgba(15, 20, 25, 0.06), 0 8px 28px rgba(15, 20, 25, 0.06);
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --sidebar-w: 320px;
+  --transition: 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+  font-family: var(--sans);
+  color-scheme: light;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+:root[data-theme="dark"] {
+  --bg: #0a0d12;
+  --panel: #11151c;
+  --panel-elev: #181d26;
+  --border: #232a36;
+  --border-strong: #3a4454;
+  --text: #e8ecf2;
+  --muted: #8b95a3;
+  --accent-soft: rgba(255, 106, 26, 0.14);
+  --accent-line: rgba(255, 106, 26, 0.55);
+  --hud-bg: rgba(17, 21, 28, 0.85);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 1px 2px rgba(0, 0, 0, 0.5), 0 8px 28px rgba(0, 0, 0, 0.45);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html, body, #app {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  overflow: hidden;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.app {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--sidebar-w) 1fr;
+  height: 100vh;        /* fallback for older browsers */
+  height: 100dvh;       /* track the actually-visible viewport on mobile */
+  width: 100vw;
+  transition: grid-template-columns var(--transition);
+}
+
+.app.collapsed { --sidebar-w: 0px; }
+
+/* The bottom panel + the floating toolbar share a vertical flex stack
+   anchored at the top-right of the viewer area. Stacking the two as
+   siblings keeps the toolbar perpetually below the panel (with a 5px
+   gap) regardless of whether the panel is collapsed or expanded —
+   no JS height tracking needed. */
+/* Stack of overlays pinned to the bottom-right area of the viewport,
+   above the 3D scene and to the right of the sidebar.
+   Holds the floating toolbar (sits visually above) and the control panel
+   (sits at the very bottom edge). Container height auto-grows from the
+   bottom upward as the control panel expands. */
+.app > .top-stack {
+  position: absolute;
+  left: var(--sidebar-w);
+  right: 0;
+  bottom: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  pointer-events: none;
+  transition: left var(--transition);
+}
+
+.app > .top-stack > * { pointer-events: auto; }
+
+/* ───── Sidebar ───── */
+
+.sidebar {
+  position: relative;
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+  padding: 20px 18px 104px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  min-width: 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+  transition: background-color 0.2s ease, border-color 0.2s ease, opacity 0.18s ease;
+}
+
+.app.collapsed .sidebar {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sidebar::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 2px;
+  background: linear-gradient(180deg, var(--accent) 0%, transparent 70%);
+  pointer-events: none;
+}
+
+.brand {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: 20px;
+  color: var(--text);
+}
+
+.brand .mark {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  transform: translateY(-1px);
+}
+
+.brand .wordmark {
+  display: inline-flex;
+  align-items: baseline;
+}
+
+.brand .n-sol {
+  font-family: var(--sans);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.brand .n-xy {
+  font-family: var(--mono);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  margin-left: 0.1em;
+}
+
+.tagline {
+  margin: 0 0 22px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 2.5px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.sidebar h2 {
+  position: relative;
+  font-family: var(--mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 2.5px;
+  color: var(--text);
+  margin: 22px 0 12px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.sidebar h2::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  width: 24px;
+  height: 1px;
+  background: var(--accent);
+}
+
+.sidebar h2.collapsible {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.15s;
+}
+
+.sidebar h2.collapsible:hover {
+  color: var(--accent);
+}
+
+.sidebar h2 .chev {
+  flex: 0 0 auto;
+  color: var(--accent);
+  transition: transform 0.18s ease;
+}
+
+.sidebar h2.open .chev {
+  transform: rotate(90deg);
+}
+
+.sidebar h2.collapsible > .switch {
+  margin-left: auto;
+}
+
+.count-pill {
+  margin-left: auto;
+  display: inline-block;
+  min-width: 18px;
+  padding: 2px 6px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.5px;
+  text-align: center;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  text-transform: none;
+}
+
+/* ───── Numbered task-group headers + Buildings group anchor ─────
+   The 4 main sidebar steps (Location, Buildings, Panels, Analysis) get
+   a small orange step-number badge. "Buildings" itself is non-collapsible
+   — it just labels the group containing House / Garage / Neighbors. */
+
+.step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: #fff;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0;
+  flex: 0 0 auto;
+}
+
+.sidebar h2.group {
+  cursor: default;
+  user-select: none;
+}
+
+.sidebar h2.group:hover {
+  color: var(--text);
+}
+
+/* Sub-section headers (House / Garage / Neighbors under Buildings).
+   Smaller than h2, muted by default, with a left accent rail so they
+   read as subordinate but still clearly clickable. Shared with mobile
+   sheet's Buildings tab. */
+
+.sidebar h3.sub,
+.m-tab-form h3.sub {
+  position: relative;
+  font-family: var(--mono);
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  color: var(--muted);
+  margin: 14px 0 8px;
+  padding: 2px 0 4px 10px;
+  border-left: 2px solid var(--border);
+}
+
+.sidebar h3.sub.collapsible,
+.m-tab-form h3.sub.collapsible {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.sidebar h3.sub.collapsible:hover,
+.m-tab-form h3.sub.collapsible:hover {
+  color: var(--accent);
+  border-left-color: var(--accent);
+}
+
+.sidebar h3.sub .chev,
+.m-tab-form h3.sub .chev {
+  flex: 0 0 auto;
+  color: var(--accent);
+  transition: transform 0.18s ease;
+}
+
+.sidebar h3.sub.open .chev,
+.m-tab-form h3.sub.open .chev {
+  transform: rotate(90deg);
+}
+
+.sidebar h3.sub .trash-btn,
+.m-tab-form h3.sub .trash-btn {
+  margin-left: auto;
+}
+
+/* ───── Settings popover (gear icon → centered modal) ───── */
+
+.settings-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  animation: solix-settings-fade-in 0.18s ease-out;
+}
+
+@keyframes solix-settings-fade-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+.settings-popover {
+  width: 100%;
+  max-width: 480px;
+  max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 40px);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: var(--shadow-md);
+}
+
+.settings-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.settings-header h2 {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 2.5px;
+  color: var(--text);
+}
+
+.settings-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+
+.settings-close:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.settings-body {
+  padding: 6px 18px 18px;
+  overflow-y: auto;
+}
+
+.settings-section {
+  margin-top: 14px;
+}
+
+.settings-section h3 {
+  font-family: var(--mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 2.5px;
+  color: var(--muted);
+  margin: 0 0 10px;
+  padding-bottom: 4px;
+  border-bottom: 1px dashed var(--border);
+}
+
+/* ───── Neighbor card ───── */
+
+.neighbor-card {
+  background: var(--panel-elev);
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent);
+  border-radius: 4px;
+  margin-bottom: 10px;
+  overflow: hidden;
+}
+
+.nb-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.12s;
+}
+
+.nb-header:hover {
+  background: var(--accent-soft);
+}
+
+.nb-header .chev {
+  flex: 0 0 auto;
+  color: var(--accent);
+  transition: transform 0.18s ease;
+}
+
+.nb-header .chev.open {
+  transform: rotate(90deg);
+}
+
+.nb-name {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  padding: 2px 0;
+}
+
+.nb-name:focus {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.nb-remove {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0;
+  transition: color 0.15s, border-color 0.15s, background-color 0.15s;
+}
+
+.nb-remove:hover {
+  color: #fff;
+  background: #c0392b;
+  border-color: #c0392b;
+}
+
+/* Trash button on the House / Garage section headers — shares the visual
+   language of .nb-remove (small bordered square, red on hover). */
+.trash-btn {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0;
+  margin-left: auto;
+  transition: color 0.15s, border-color 0.15s, background-color 0.15s;
+}
+
+.trash-btn:hover {
+  color: #fff;
+  background: #c0392b;
+  border-color: #c0392b;
+}
+
+.add-building-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0 14px;
+}
+
+.nb-body {
+  padding: 8px 10px 12px;
+  border-top: 1px solid var(--border);
+}
+
+.nb-body .subhead {
+  margin-top: 10px;
+  margin-bottom: 8px;
+}
+
+.subhead-mini {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 12px 0 8px;
+  padding: 4px 8px;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent-line);
+  border-radius: 3px;
+  font-weight: 500;
+}
+
+/* ───── Fields ───── */
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+/* Location step wrapper — its `.field` siblings are a mix of labelled
+   input rows and bare buttons (Search / Use my location / Set). The
+   default `.field` 12 px margin reads as cramped on the phone sheet
+   where there's no other vertical rhythm to compensate. Using `gap`
+   on the wrapper instead of margins keeps the spacing uniform whether
+   a `.field` has a label, a hint, or neither. */
+.loc-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.loc-stack > .field,
+.loc-stack > .row {
+  margin-bottom: 0;
+}
+
+.field label {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--muted);
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.field label span {
+  color: var(--accent);
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: none;
+  font-size: 11px;
+}
+
+.field input[type="number"],
+.field input[type="text"],
+.field select {
+  background: var(--panel-elev);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  padding: 7px 9px;
+  font-size: 13px;
+  font-family: var(--mono);
+  width: 100%;
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+
+.field input[type="number"]:hover,
+.field input[type="text"]:hover,
+.field select:hover {
+  border-color: var(--border-strong);
+}
+
+.field input[type="number"]:focus,
+.field input[type="text"]:focus,
+.field select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* ─── Roof-type pictogram picker ─── */
+
+.roof-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(74px, 1fr));
+  gap: 6px;
+}
+
+.roof-opt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 8px 4px 6px;
+  background: var(--panel-elev);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  cursor: pointer;
+  font-family: var(--mono);
+  transition: border-color 0.12s, color 0.12s, background-color 0.12s;
+}
+
+.roof-opt:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.roof-opt.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.roof-opt:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.roof-opt svg {
+  display: block;
+  width: 40px;
+  height: 28px;
+}
+
+.roof-opt .lbl {
+  font-size: 8.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+/* Range sliders */
+
+.field input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  background: var(--border);
+  border-radius: 2px;
+  outline: none;
+  cursor: pointer;
+}
+
+.field input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px var(--accent), 0 1px 4px rgba(255, 106, 26, 0.4);
+  cursor: pointer;
+  transition: transform 0.1s;
+}
+
+.field input[type="range"]::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+}
+
+.field input[type="range"]::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px var(--accent);
+  cursor: pointer;
+}
+
+.field input[type="range"]:disabled,
+.bp-field input[type="range"]:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+/* Month chip-buttons */
+
+.month-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.month-btn {
+  padding: 5px 0;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  background: var(--panel-elev);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  border-radius: 3px;
+  cursor: pointer;
+  transition: all 0.12s;
+}
+
+.month-btn:hover {
+  border-color: var(--accent-line);
+  color: var(--text);
+}
+
+.month-btn.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Paste-row (Maps URL input + Set button) */
+
+.paste-row {
+  display: flex;
+  gap: 6px;
+}
+
+.paste-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Action button */
+
+.action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 12px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.12s;
+}
+
+.action-btn:hover:not(:disabled) {
+  background: var(--accent);
+  color: #fff;
+}
+
+.action-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.action-btn.full {
+  width: 100%;
+  padding: 9px 12px;
+}
+
+/* Variants used inside the New-scene confirmation dialog. */
+.action-btn.primary {
+  background: var(--accent);
+  color: #fff;
+}
+.action-btn.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.action-btn.danger {
+  color: #c0392b;
+  background: transparent;
+  border-color: var(--border);
+}
+.action-btn.danger:hover:not(:disabled) {
+  background: #c0392b;
+  border-color: #c0392b;
+  color: #fff;
+}
+
+.action-btn.ghost {
+  color: var(--muted);
+  background: transparent;
+  border-color: var(--border);
+}
+.action-btn.ghost:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--border-strong);
+  background: transparent;
+}
+
+/* ───── Tutorial overlay — coachmark balloon.
+       Positioned next to the currently-highlighted control group via
+       inline style (top / left set by the component's computed). The card
+       is non-modal — the user can keep clicking around the app, and the
+       tour auto-opens the relevant section as steps advance. ───── */
+
+.tutorial-card {
+  position: fixed;
+  z-index: 1200;
+  width: 340px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  box-shadow: var(--shadow-md);
+  animation: solix-settings-fade-in 0.22s ease-out;
+  transition: top 0.25s ease, left 0.25s ease;
+}
+
+/* Arrow / tail pointing back toward the highlighted target. Side picked
+   from the `data-placement` attribute set by the positioning logic. */
+.tutorial-card::before {
+  content: "";
+  position: absolute;
+  width: 0;
+  height: 0;
+  border: 8px solid transparent;
+  pointer-events: none;
+}
+.tutorial-card[data-placement="right"]::before {
+  left: -8px;
+  top: 50%;
+  transform: translateY(-50%);
+  border-right-color: var(--accent);
+}
+.tutorial-card[data-placement="left"]::before {
+  right: -8px;
+  top: 50%;
+  transform: translateY(-50%);
+  border-left-color: var(--accent);
+}
+.tutorial-card[data-placement="below"]::before {
+  top: -8px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-bottom-color: var(--accent);
+}
+.tutorial-card[data-placement="above"]::before {
+  bottom: -8px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-top-color: var(--accent);
+}
+.tutorial-card[data-placement="center"]::before { display: none; }
+
+/* Mobile: narrower fall-back if the balloon ends up in centred placement
+   (e.g., bottom-sheet covers the natural spot). */
+@media (max-width: 768px) {
+  .tutorial-card {
+    width: calc(100vw - 32px);
+    max-width: 360px;
+  }
+}
+
+/* Spotlight on the currently-tracked control group. Outline doesn't affect
+   layout, so adding the class doesn't shift surrounding controls. */
+.tour-highlight {
+  outline: 2px solid var(--accent);
+  outline-offset: 6px;
+  border-radius: 6px;
+  animation: tour-pulse 1.6s ease-in-out infinite;
+}
+@keyframes tour-pulse {
+  0%, 100% {
+    outline-color: var(--accent);
+    outline-offset: 6px;
+  }
+  50% {
+    outline-color: rgba(255, 106, 26, 0.35);
+    outline-offset: 10px;
+  }
+}
+
+.tutorial-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.tutorial-brand {
+  display: inline-flex;
+  align-items: baseline;
+  font-size: 16px;
+  color: var(--accent);
+}
+
+.tutorial-brand .n-sol {
+  font-family: var(--sans);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.tutorial-brand .n-xy {
+  font-family: var(--mono);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  margin-left: 0.1em;
+}
+
+.tutorial-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+
+.tutorial-close:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.tutorial-body {
+  padding: 6px 22px 14px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.tutorial-body h2 {
+  font-family: var(--mono);
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 2.5px;
+  color: var(--text);
+  margin: 18px 0 14px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+  position: relative;
+}
+
+.tutorial-body h2::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  width: 32px;
+  height: 1px;
+  background: var(--accent);
+}
+
+.tutorial-body p {
+  font-family: var(--sans);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text);
+  margin: 10px 0;
+}
+
+.tutorial-body p.muted {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.tutorial-body strong {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.tutorial-steps {
+  list-style: none;
+  margin: 8px 0 4px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tutorial-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--panel-elev);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.tutorial-steps .step-num {
+  width: 22px;
+  height: 22px;
+  font-size: 11px;
+  margin-top: 1px;
+}
+
+.tutorial-steps li > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+}
+
+.tutorial-steps strong {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.tutorial-steps span:not(.step-num) {
+  font-family: var(--sans);
+  font-size: 12px;
+  color: var(--text);
+  line-height: 1.45;
+}
+
+.tutorial-tips {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tutorial-tips li {
+  position: relative;
+  padding: 8px 12px 8px 26px;
+  background: var(--panel-elev);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-family: var(--sans);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.tutorial-tips li::before {
+  content: "";
+  position: absolute;
+  left: 10px;
+  top: 14px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.tutorial-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--border);
+  background: var(--panel-elev);
+}
+
+.tutorial-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tutorial-dot {
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: var(--border-strong);
+  cursor: pointer;
+  transition: background 0.15s, width 0.18s;
+}
+
+.tutorial-dot:hover {
+  background: var(--accent-line);
+}
+
+.tutorial-dot.active {
+  background: var(--accent);
+  width: 18px;
+}
+
+.tutorial-step-counter {
+  margin-left: auto;
+  margin-right: 10px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  color: var(--muted);
+}
+
+.tutorial-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ─── Modal dialog (used by ConfigFields' "New scene" confirmation) ─── */
+
+.cfg-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1300;
+  background: rgba(15, 20, 25, 0.55);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+
+.cfg-modal {
+  width: min(420px, 100%);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  box-shadow: var(--shadow-md);
+  padding: 20px 22px;
+}
+
+.cfg-modal-title {
+  margin: 0 0 10px;
+  font-family: var(--mono);
+  font-size: 14px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.cfg-modal-body {
+  margin: 0 0 18px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.cfg-modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Hint text + legend dots */
+
+.hint {
+  margin: 6px 0 0;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.4px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.hint.err {
+  color: #e25c5c;
+}
+
+/* ─── PanelsPicker: master toggles + slope pills + selected-slope view.
+   Replaces the previous 3-level "Building → Slope → Section" nesting in
+   the Panels tab with a single flat surface. ─── */
+
+.panels-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.panels-master {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.panels-master-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--panel-elev);
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent);
+  border-radius: 4px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.panels-pills {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 2px 6px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.panels-pill {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 100px;
+  background: var(--panel-elev);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-family: var(--mono);
+  cursor: pointer;
+  text-align: left;
+  color: var(--text);
+  transition: border-color 0.12s, background-color 0.12s, color 0.12s;
+}
+
+.panels-pill .name {
+  font-size: 9px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.panels-pill .count {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.panels-pill.off .count { color: var(--muted); font-weight: 500; }
+.panels-pill.off .name  { opacity: 0.65; }
+
+.panels-pill.active {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.panels-pill.active .name  { color: rgba(255, 255, 255, 0.85); }
+.panels-pill.active .count { color: #fff; }
+
+.panels-selected-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--panel-elev);
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent);
+  border-radius: 4px;
+}
+
+.panels-selected-title {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* ─── Donate prompt at the end of the Analysis tab ─── */
+
+.donate-card {
+  margin: 22px 0 4px;
+  padding: 14px 14px 16px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+}
+
+.donate-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.donate-icon {
+  flex: 0 0 auto;
+  color: var(--accent);
+  margin-top: 2px;
+}
+
+.donate-card h3 {
+  margin: 0 0 4px;
+  font-family: var(--mono);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  color: var(--accent);
+}
+
+.donate-card p {
+  margin: 0;
+  font-family: var(--sans);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+/* Power-yield result panel inside the Analysis tab. Compact summary row
+   plus a per-slope breakdown table. */
+.yield-result {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.yield-totals {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  background: var(--panel-elev);
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent);
+  border-radius: 4px;
+  padding: 8px 10px;
+}
+
+.yield-totals > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.yield-label {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.yield-val {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.yield-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text);
+}
+
+.yield-table th {
+  text-align: left;
+  font-weight: 500;
+  font-size: 9px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.yield-table td {
+  padding: 6px 6px;
+  border-bottom: 1px solid var(--border-soft, var(--border));
+  vertical-align: top;
+}
+
+.yield-table tr:last-child td { border-bottom: none; }
+
+.row-owner {
+  display: block;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.row-slope {
+  display: block;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin-top: 6px;
+  align-items: center;
+}
+
+.legend .dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+
+/* Sub-section header with inline switch (e.g. "Roof") */
+
+.subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 18px 0 10px;
+  padding: 8px 10px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--text);
+  background: var(--panel-elev);
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent);
+  border-radius: 4px;
+  font-weight: 500;
+}
+
+/* ─── ConfigGroup: bordered card that wraps a sub-section title and its
+   controls in a single container, so groups like "Group rotation" or
+   "Position on slope" visually own their sliders. ─── */
+
+.cfg-group {
+  background: var(--panel-elev);
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent);
+  border-radius: 4px;
+  margin: 12px 0;
+  overflow: hidden;
+}
+
+.cfg-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--text);
+  font-weight: 500;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.cfg-group-title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cfg-group-body {
+  padding: 10px 10px 4px;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Drop the trailing-margin on the last field so the card doesn't have an
+   empty 12px gap at the bottom. */
+.cfg-group-body > .field:last-child,
+.cfg-group-body > .row:last-child {
+  margin-bottom: 0;
+}
+
+/* Inside the mobile tab form, the cards already have plenty of breathing
+   room from the parent gap; tighten their own vertical margins. */
+.m-tab-form .cfg-group {
+  margin: 0;
+}
+
+/* iOS-style toggle switch */
+
+.switch {
+  position: relative;
+  display: inline-block;
+  cursor: pointer;
+  user-select: none;
+}
+
+.switch input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.switch .track {
+  display: block;
+  width: 30px;
+  height: 16px;
+  background: var(--border-strong);
+  border-radius: 999px;
+  position: relative;
+  transition: background-color 0.18s ease;
+}
+
+.switch .thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  background: #fff;
+  border-radius: 50%;
+  transition: transform 0.18s ease;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+.switch input:checked + .track {
+  background: var(--accent);
+}
+
+.switch input:checked + .track .thumb {
+  transform: translateX(14px);
+}
+
+.switch input:focus-visible + .track {
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* Checkbox toggle */
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--text);
+  margin: 6px 0 14px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.toggle input {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  background: var(--panel-elev);
+  cursor: pointer;
+  position: relative;
+  transition: all 0.12s;
+}
+
+.toggle input:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.toggle input:checked::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 0px;
+  width: 4px;
+  height: 8px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+/* ───── Viewer + HUD ───── */
+
+.viewer {
+  position: relative;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.viewer canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ───── Floating toolbar (pinned to the TOP-LEFT of the viewer area).
+       Order: [Show/hide sidebar] [Settings] [Reset view]. The `left`
+       transition matches the sidebar collapse animation so the buttons
+       slide along with the sidebar edge. ───── */
+
+.toolbar {
+  position: absolute;
+  top: 12px;
+  left: calc(var(--sidebar-w) + 16px);
+  z-index: 6;
+  display: flex;
+  gap: 6px;
+  transition: left var(--transition);
+}
+
+.tb-btn {
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--hud-bg);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  cursor: pointer;
+  padding: 0;
+  box-shadow: var(--shadow-sm);
+  transition: color 0.15s, border-color 0.15s, background-color 0.2s;
+}
+
+.tb-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.tb-btn:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.tb-btn svg {
+  display: block;
+}
+
+a.tb-btn {
+  text-decoration: none;
+}
+
+/* ───── Bottom control panel ───── */
+
+.bottom-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+  overflow: hidden;
+  min-height: 0;
+}
+
+.bottom-panel::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--accent) 0%, transparent 70%);
+  pointer-events: none;
+}
+
+.bp-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--border);
+  flex: 0 0 auto;
+}
+
+.bp-title {
+  flex: 1 1 auto;
+  margin-right: 0;
+  text-align: center;
+}
+
+/* Invisible left spacer that balances the toggle button on the right so the
+   centred title stays optically centred in the expanded header. */
+.bp-title-spacer {
+  flex: 0 0 22px;          /* same as .bp-toggle width */
+}
+
+.bottom-panel.collapsed .bp-header {
+  border-bottom: none;
+}
+
+.bp-title {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 2.5px;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.bp-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  margin-right: 10px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.bp-track input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.bp-track-label {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--muted);
+  transition: color 0.15s;
+}
+
+.bp-track.on .bp-track-label {
+  color: var(--accent);
+}
+
+.bp-toggle {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.bp-toggle:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.bp-content {
+  display: grid;
+  gap: 14px 22px;
+  padding: 8px 16px 10px;
+  align-items: center;
+  min-height: 0;
+}
+
+/* Inline Date + Hour controls live in the header so the bar can collapse to
+   a single slim line. Each "field" is label + range + value, all in a row. */
+.bp-time-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 0;
+  min-width: 120px;
+  margin-right: 8px;
+}
+
+.bp-time-label {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--muted);
+  flex: 0 0 auto;
+}
+
+.bp-time-value {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  flex: 0 0 auto;
+  min-width: 50px;
+  text-align: right;
+}
+
+.bp-time-field input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1 1 auto;
+  height: 4px;
+  background: var(--border);
+  border-radius: 2px;
+  outline: none;
+  cursor: pointer;
+  min-width: 40px;
+}
+
+.bp-time-field input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px var(--accent);
+  cursor: pointer;
+}
+
+.bp-time-field input[type="range"]::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px var(--accent);
+  cursor: pointer;
+}
+
+/* Expanded-only Date + Hour row (lives below the centred title). */
+.bp-content-time {
+  grid-template-columns: repeat(2, 1fr);
+  padding-bottom: 4px;
+}
+
+/* The inline time fields are sized for the slim collapsed header by default;
+   give them a bit more breathing room when they're in their own expanded row. */
+.bp-content-time .bp-time-field {
+  margin-right: 0;
+}
+
+/* Collapsible row (panel selector + tilt + roll) → 3-column grid. */
+.bp-content-panels {
+  grid-template-columns: 1.4fr 1fr 1fr;
+}
+
+/* Bottom-panel select (matches range thumb styling — small mono label). */
+.bp-field select {
+  background: var(--panel-elev);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  padding: 4px 8px;
+  font-size: 11px;
+  font-family: var(--mono);
+  width: 100%;
+  transition: border-color 0.12s;
+}
+
+.bp-field select:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+.bp-field select:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.bp-field select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.bp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.bp-field label {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--muted);
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.bp-field label span {
+  color: var(--accent);
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  text-transform: none;
+  font-size: 11px;
+}
+
+.bp-field input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  background: var(--border);
+  border-radius: 2px;
+  outline: none;
+  cursor: pointer;
+}
+
+.bp-field input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px var(--accent), 0 1px 4px rgba(255, 106, 26, 0.4);
+  cursor: pointer;
+  transition: transform 0.1s;
+}
+
+.bp-field input[type="range"]::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+}
+
+.bp-field input[type="range"]::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px var(--accent);
+  cursor: pointer;
+}
+
+@media (max-width: 760px) {
+  .bp-content-time {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .bp-content-panels {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+}
+
+/* ════════════════════════════════════════════════════════════════════════
+   Mobile chrome (< 768px): viewport-first layout — floating top toolbar +
+   tabbed bottom sheet. All settings live as tabs in the sheet (no separate
+   drawer). The desktop chrome is hidden by App.vue's `v-if="!isMobile"`.
+   ══════════════════════════════════════════════════════════════════════ */
+
+.app.is-mobile {
+  grid-template-columns: 1fr;
+}
+
+.app.is-mobile > .viewer {
+  position: absolute;
+  inset: 0;
+}
+
+/* ─── Floating top toolbar ─── */
+
+.m-toolbar {
+  position: absolute;
+  /* Stay clear of the system status bar / browser URL bar. The
+     `env(safe-area-inset-top)` covers iOS notches; the +12px keeps a
+     visual gap from the address bar on Android (which has no inset). */
+  top: calc(env(safe-area-inset-top, 0px) + 20px);
+  left: calc(env(safe-area-inset-left, 0px) + 12px);
+  right: calc(env(safe-area-inset-right, 0px) + 12px);
+  z-index: 30;
+  display: flex;
+  /* Status chip (top-left) + vertically-stacked icon column (top-right);
+     align them at the top so the chip doesn't drift to the middle of the
+     icon column. */
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.m-toolbar > * { pointer-events: auto; }
+
+.m-iconbtn {
+  width: 40px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--hud-bg);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  cursor: pointer;
+  padding: 0;
+  box-shadow: var(--shadow-md);
+}
+
+.m-iconbtn:active {
+  transform: scale(0.96);
+}
+
+.m-status-chip {
+  background: var(--hud-bg);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  padding: 9px 16px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--text);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-shadow: 0 2px 10px rgba(255, 106, 26, 0.18);
+}
+
+.m-status-chip .accent { color: var(--accent); font-weight: 700; }
+.m-status-chip .dot   { color: var(--muted); }
+
+.m-tb-icons {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.m-tb-icons a.m-iconbtn { text-decoration: none; }
+
+/* ─── Tab strip in the bottom sheet ─── */
+
+.m-tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 0 12px 8px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+
+.m-tab {
+  flex-shrink: 0;
+  background: transparent;
+  border: none;
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  cursor: pointer;
+  position: relative;
+}
+
+.m-tab:hover { color: var(--text); }
+
+.m-tab.active {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.m-tab.active::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: -8px;
+  height: 2px;
+  background: var(--accent);
+  border-radius: 1px;
+}
+
+/* Tab-form container reuses sidebar field styling so existing components
+   (BuildingFields, PanelFields, …) look right inside the sheet. */
+.m-tab-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.m-tab-form .field,
+.m-tab-form .row,
+.m-tab-form .subhead {
+  margin: 0;
+}
+
+.m-tab-form .subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 8px 0 4px;
+}
+
+/* ─── Bottom sheet ─── */
+
+.m-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+  border-radius: 18px 18px 0 0;
+  box-shadow: 0 -8px 32px rgba(15, 20, 25, 0.18);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transition: height var(--transition);
+}
+
+/* Heights include the bottom safe-area inset so the payload always lands
+   clear of the Android gesture handle / iOS home indicator. */
+.m-sheet.detent-peek { height: calc(124px + env(safe-area-inset-bottom, 0px)); }
+.m-sheet.detent-half { height: calc(55vh + env(safe-area-inset-bottom, 0px)); height: calc(55dvh + env(safe-area-inset-bottom, 0px)); }
+/* Full detent: as tall as the viewport allows minus the camera-reset
+   button's strip (safe-area-inset-top + 20px toolbar gap + 40px icon
+   height + 5px padding = inset + 65px). Stays on `height` so it can
+   interpolate smoothly with peek/half. */
+.m-sheet.detent-full {
+  height: calc(100vh - env(safe-area-inset-top, 0px) - 65px);
+  height: calc(100dvh - env(safe-area-inset-top, 0px) - 65px);
+  z-index: 40;
+}
+
+/* Peek-mode payload: two compact time rows, matching the desktop collapsed
+   BottomPanel. Sits directly below the drag handle with no tabs. The bottom
+   padding adds the gesture-bar inset (and a base 18px on Android, which has
+   no inset) so the sliders never touch the system handle. */
+.m-sheet-peek {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 14px calc(env(safe-area-inset-bottom, 0px) + 18px);
+  flex: 1;
+}
+
+.m-sheet-handle {
+  height: 22px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  cursor: grab;
+  touch-action: none;
+}
+
+.m-sheet-handle:active { cursor: grabbing; }
+
+.m-sheet-grip {
+  width: 40px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+
+.m-sheet-content {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 14px calc(env(safe-area-inset-bottom, 0px) + 20px);
+  overflow-y: auto;
+  flex: 1;
+}
+
+/* ─── Slope chips (horizontal scroll) ─── */
+
+.m-slope-chips {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 2px 6px;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+}
+
+.m-slope-chip {
+  flex-shrink: 0;
+  scroll-snap-align: start;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 92px;
+  background: var(--panel-elev);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-family: var(--mono);
+  cursor: pointer;
+  text-align: left;
+  color: var(--text);
+}
+
+.m-slope-chip .name {
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.m-slope-chip .count {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.m-slope-chip.off .count { color: var(--muted); font-weight: 500; }
+
+.m-slope-chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.m-slope-chip.active .name { color: rgba(255, 255, 255, 0.85); }
+.m-slope-chip.active .count { color: #fff; }
+
+/* ─── Time block (Date + Hour) ─── */
+
+.m-time-block {
+  background: var(--panel-elev);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.m-time-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.m-time-row .lbl {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+  width: 36px;
+  flex-shrink: 0;
+}
+
+.m-time-row input[type="range"] {
+  flex: 1;
+  min-width: 0;
+}
+
+.m-time-row .val {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text);
+  width: 56px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+/* ─── Selected-slope controls ─── */
+
+.m-panel-controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.m-ctrl-card {
+  background: var(--panel-elev);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.m-ctrl-card .lbl {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.m-ctrl-card .val {
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.m-ctrl-card input[type="range"] {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.m-track-toggle {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--panel-elev);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.m-track-toggle .label {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.m-empty {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 16px 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.m-empty p { margin: 0 0 10px; }
+
+.m-enable-btn {
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  padding: 8px 16px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.m-enable-btn:hover { background: var(--accent-hover); }
+
+.m-tab-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 4px;
+}
+
+.m-danger-btn {
+  background: transparent;
+  color: #c0392b;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color 0.12s, border-color 0.12s, background-color 0.12s;
+}
+
+.m-danger-btn:hover,
+.m-danger-btn:active {
+  color: #fff;
+  background: #c0392b;
+  border-color: #c0392b;
+}
+
+/* Range slider styling for mobile sliders (Quick tab + sheet time block) */
+.m-time-row input[type="range"],
+.m-ctrl-card input[type="range"] {
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  height: 32px;       /* generous touch target — thumb sits inside this band */
+  padding: 0;
+}
+.m-time-row input[type="range"]::-webkit-slider-runnable-track,
+.m-ctrl-card input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+  border: none;
+}
+.m-time-row input[type="range"]::-moz-range-track,
+.m-ctrl-card input[type="range"]::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+  border: none;
+}
+.m-time-row input[type="range"]::-webkit-slider-thumb,
+.m-ctrl-card input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: none;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+  cursor: pointer;
+  margin-top: -6px;   /* center the 16px thumb on the 4px track */
+}
+.m-time-row input[type="range"]::-moz-range-thumb,
+.m-ctrl-card input[type="range"]::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: none;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+  cursor: pointer;
+}
+
+/* ───── Building kind pills (House / Apartment) ───── */
+
+.kind-pills {
+  display: flex;
+  gap: 6px;
+}
+
+.kind-pill {
+  flex: 1;
+  padding: 8px 12px;
+  background: var(--panel-elev);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background-color 0.12s, color 0.12s, border-color 0.12s;
+}
+
+.kind-pill:hover {
+  color: var(--text);
+}
+
+.kind-pill.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+/* ───── Balcony card ───── */
+
+.balcony-card {
+  background: var(--panel-elev);
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent-line);
+  border-radius: 4px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+}
+
+.bal-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.bal-title {
+  flex: 1;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.floor-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.floor-pill {
+  min-width: 36px;
+  padding: 4px 8px;
+  background: var(--panel-elev);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background-color 0.12s, color 0.12s, border-color 0.12s;
+}
+
+.floor-pill:hover {
+  color: var(--text);
+}
+
+.floor-pill.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+

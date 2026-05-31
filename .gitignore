@@ -1,0 +1,62 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+
+# Vite cache
+.vite/
+**/.vite/
+
+# TypeScript incremental build state
+*.tsbuildinfo
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
+
+# Local dev scratch state — committed config schema lives in the source.
+solix.config.json
+
+# Capacitor / Android build outputs
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+android/.idea/
+android/captures/
+# Generated during `cap sync` from the canonical capacitor.config.ts
+android/app/src/main/assets/capacitor.config.json
+# Web bundle copied in by `cap copy/sync`; rebuilt every time
+android/app/src/main/assets/public/
+# Plugin manifest written by `cap sync`
+android/app/src/main/assets/capacitor.plugins.json
+android/capacitor.settings.gradle
+android/app/capacitor.build.gradle
+
+# Android release signing — never commit these. The template lives at
+# android/key.properties.example.
+android/key.properties
+*.keystore
+*.jks
+*.keystore.bak
+
+# Electron desktop build output (installers, unpacked app dirs).
+electron/release/
+electron/build/

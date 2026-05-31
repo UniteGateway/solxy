@@ -1,0 +1,63 @@
+appId: com.example.solxy.desktop
+productName: SolXY
+copyright: Copyright © 2026 SolXY contributors
+
+# Bundle only what the runtime needs.
+# - dist/                : the built web app (loaded via app:// in main.cjs)
+# - electron/*.cjs       : the main + preload scripts
+# - package.json         : Electron entry point + product metadata
+#
+# Everything else is excluded — the renderer is fully bundled by Vite into
+# dist/, and the main process only uses Electron built-ins, so no runtime
+# node_modules are needed. Android/Capacitor files would otherwise be picked
+# up by the default include glob.
+files:
+  - "!**/*"
+  - dist/**/*
+  - electron/main.cjs
+  - electron/preload.cjs
+  - package.json
+
+directories:
+  buildResources: electron/build
+  output: electron/release
+
+# Single PNG works as `icon` for all three OSes — electron-builder converts
+# to ICO / ICNS automatically as long as the source is ≥ 512×512.
+icon: public/icon-512.png
+
+linux:
+  target:
+    - AppImage
+    - deb
+  category: Science
+  maintainer: SolXY contributors
+  synopsis: Solar shadow simulator for rooftop panel layout
+  description: |
+    SolXY is a 3D simulator that visualizes how shadows from nearby
+    buildings move across the day and year, helping plan rooftop solar
+    panel placement on multi-slope roofs.
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: ${productName}-Setup-${version}.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+
+mac:
+  target:
+    - target: dmg
+      arch:
+        - x64
+        - arm64
+  category: public.app-category.utilities
+
+# No code-signing yet. electron-builder will produce unsigned artifacts on
+# all three platforms; users will see OS warnings on first launch. Wire up
+# signing certs/notarization when the app is ready for public distribution.

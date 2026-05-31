@@ -1,0 +1,46 @@
+{
+  "name": "solxy",
+  "private": true,
+  "version": "0.1.4",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "description": "3D solar panel planner — sun paths, rooftop shadows, per-slope arrays, and yield estimates for homes and apartments.",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc -b && vite build",
+    "preview": "vite preview",
+    "icons": "node scripts/icons/generate.mjs",
+    "cap:sync": "npm run build && cap sync android",
+    "cap:open": "cap open android",
+    "android": "npm run build && cap sync android && cap open android",
+    "electron:dev": "ELECTRON_DEV_URL=http://localhost:5173 electron .",
+    "electron:preview": "npm run build && electron .",
+    "electron:build": "npm run build && electron-builder --config electron/electron-builder.yml",
+    "electron:build:linux": "npm run build && electron-builder --linux --config electron/electron-builder.yml",
+    "electron:build:win": "npm run build && electron-builder --win --config electron/electron-builder.yml",
+    "electron:build:mac": "npm run build && electron-builder --mac --config electron/electron-builder.yml"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.3.1",
+    "@capacitor/core": "^8.3.1",
+    "@capacitor/geolocation": "^8.2.0",
+    "leaflet": "^1.9.4",
+    "pinia": "^2.2.4",
+    "suncalc": "^1.9.0",
+    "three": "^0.171.0",
+    "vue": "^3.5.13"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.3.1",
+    "@types/leaflet": "^1.9.12",
+    "@types/three": "^0.171.0",
+    "@vitejs/plugin-vue": "^5.2.1",
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8",
+    "sharp": "^0.34.5",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5",
+    "vue-tsc": "^2.1.10"
+  }
+}
