@@ -1,3 +1,29 @@
+# SOLBID Solar Designer
+
+Solar design for the **SOLBID** solar bidding platform: customers and projects, a 3D site model with real sun paths,
+annual shading and yield, and (in later phases) maps, rooftop detection, engineering layouts, BOQ, costing, finance and
+PDF proposals. See [`docs/solbid/TECHNICAL_AUDIT.md`](docs/solbid/TECHNICAL_AUDIT.md) and
+[`docs/solbid/IMPLEMENTATION_PLAN.md`](docs/solbid/IMPLEMENTATION_PLAN.md).
+
+**Credits.** The 3D design engine is [SolXY](https://github.com/whoobee/SolXY) by Mihai Hubalau, released under the
+MIT licence — see [LICENSE](LICENSE), which is kept unchanged. The original SolXY documentation follows below.
+
+### SOLBID additions (phase 1)
+
+- Dashboard, customers and projects (`#/`, `#/customers`, `#/projects/:id`), each project with its own saved 3D design
+  (`#/projects/:id/design`); the original free designer is at `#/designer`.
+- Data is stored in the browser on this device for now; a Supabase backend plugs in behind `src/solbid/repository.ts`.
+- Vercel functions in `api/`: `/api/pvgis/*` and `/api/overpass` (the same proxies the dev server provides) and
+  `/api/health`. To use PVGIS irradiance on Vercel, set `VITE_ENABLE_PVGIS=true` in the project's environment variables.
+
+```bash
+npm test                         # unit tests (Vitest) + type check of the api/ functions
+npm run build && npx vite preview --port 4173 &
+NODE_PATH=$(npm root -g) node tests/e2e/smoke.mjs http://localhost:4173   # browser test (Playwright, desktop + phone)
+```
+
+---
+
 # SolXY
 
 A 3D shadow simulator for evaluating where to put solar panels on a roof,
