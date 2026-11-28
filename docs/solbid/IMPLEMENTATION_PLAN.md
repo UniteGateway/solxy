@@ -56,8 +56,9 @@ pass. Nothing is merged to the production branch without approval.
 - "Open 3D design" builds the existing 3D scene from the layout (building = the roof's minimum bounding rectangle at
   its real bearing; flat roof for RCC and ground, gable for sheds; placed rows as panel arrays).
 
-Still to do in Phase 2: importing Solar API roof segments as separate 3D roof planes, Places Autocomplete, the
-Supabase backend.
+Extended on branch `solbid-phase-2` (multi-section roofs, Google mask tracing, Places, equipment library, versions,
+exports): see [PHASE2.md](PHASE2.md) for the module-by-module status. Still to do: Supabase backend and authentication,
+3D→2D sync, Solar flux visualisation, dynamic Map Tiles attribution.
 
 Original plan:
 

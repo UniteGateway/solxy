@@ -60,7 +60,7 @@ watch(query, (q) => {
 })
 function goTo(p: LatLng, label: string, zoom = 19) {
   marker.value = { lat: p.lat, lng: p.lng }
-  map.value?.setView([p.lat, p.lng], zoom)
+  map.value?.setView([p.lat, p.lng], zoom, { animate: false })
   notice.value = { kind: 'info', text: `${label}. Drag the orange pin onto the customer’s building, then Detect roof or Draw roof.` }
 }
 async function search() {
@@ -115,7 +115,7 @@ async function detect() {
       if (fp) site.candidate = { outline: fp.outline, source: 'osm', note: `Outline from OpenStreetMap (${fp.containsPoint ? 'building under the pin' : `nearest building, ${fp.distanceM} m from the pin`}).` }
     } catch (e) { notes.push(`${(e as Error).message}.`) }
   }
-  if (site.candidate) map.value?.fitBounds(L.latLngBounds(site.candidate.outline.map(ll)).pad(0.5), { maxZoom: 20 })
+  if (site.candidate) map.value?.fitBounds(L.latLngBounds(site.candidate.outline.map(ll)).pad(0.5), { maxZoom: 20, animate: false })
   notice.value = site.candidate ? (notes.length ? { kind: 'info', text: notes.join(' ') } : null) : { kind: 'warn', text: `${notes.join(' ')} No building outline found here. Draw the roof instead.`.trim() }
   busy.value = ''
 }
@@ -318,22 +318,23 @@ onMounted(async () => {
   if (!mapEl.value) return
   const all = site.layout.sections.flatMap((s) => s.outline)
   const start: LatLng | null = all.length ? centroidLL(all) : p.latitude != null && p.longitude != null ? { lat: p.latitude, lng: p.longitude } : null
-  const m = L.map(mapEl.value, { center: start ? ll(start) : [20.5937, 78.9629], zoom: start ? 19 : 5, maxZoom: 21, doubleClickZoom: false, preferCanvas: true })
+  const m = L.map(mapEl.value, { center: start ? ll(start) : [20.5937, 78.9629], zoom: start ? 19 : 5, maxZoom: 21, doubleClickZoom: false, preferCanvas: true, renderer })
   map.value = m
+  ;(mapEl.value as HTMLDivElement & { __leaflet?: L.Map }).__leaflet = m // lets browser tests turn map coordinates into clicks
   Object.values(G).forEach((g) => g.addTo(m))
   m.on('click', onMapClick)
   marker.value = p.latitude != null && p.longitude != null ? { lat: p.latitude, lng: p.longitude } : start
   pin = L.marker(marker.value ? ll(marker.value) : m.getCenter(), { draggable: true, title: 'Project location — drag onto the building', icon: L.divIcon({ className: 'sb-pin', iconSize: [22, 22], iconAnchor: [11, 22] }) })
     .on('dragend', (e) => { const q = (e.target as L.Marker).getLatLng(); marker.value = { lat: q.lat, lng: q.lng } }).addTo(m)
   await setBase(GOOGLE_MAPS_KEY ? 'satellite' : 'street')
-  if (all.length) m.fitBounds(L.latLngBounds(all.map(ll)).pad(0.3), { maxZoom: 20 })
+  if (all.length) m.fitBounds(L.latLngBounds(all.map(ll)).pad(0.3), { maxZoom: 20, animate: false })
   query.value = p.address ?? ''
   render()
   ready = true
   window.addEventListener('keydown', onKey)
   document.addEventListener('fullscreenchange', onFs)
 })
-onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); document.removeEventListener('fullscreenchange', onFs); if (timer) { clearTimeout(timer); void persist() } map.value?.remove() })
+onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); document.removeEventListener('fullscreenchange', onFs); if (timer) { clearTimeout(timer); void persist() } try { map.value?.stop(); map.value?.off(); map.value?.remove() } catch { /* map already gone */ } })
 
 // ── Panel helpers ────────────────────────────────────────────────────────────
 const sel = computed(() => site.selected)
