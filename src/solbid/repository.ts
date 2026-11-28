@@ -1,7 +1,7 @@
 // Data access for customers and projects. The UI talks only to `Repository`, so the local implementation can be
 // swapped for Supabase (Phase 2) without changing screens. Local data lives in browser storage on this device.
 
-import type { Customer, CustomerInput, DesignSummary, Project, ProjectInput } from './types'
+import type { Customer, CustomerInput, DesignSummary, Project, ProjectInput, SiteLayout } from './types'
 import { validateCustomer, validateProject } from './types'
 
 export class ValidationError extends Error {
@@ -18,6 +18,8 @@ export interface Repository {
   deleteProject(id: string): Promise<void>
   /** Store the designer snapshot (and results, if an analysis ran) for a project. */
   saveDesign(id: string, design: Record<string, unknown>, summary?: DesignSummary): Promise<void>
+  /** Store the 2D site layout (roof outline, obstacles, module settings and computed results). */
+  saveSite(id: string, site: SiteLayout): Promise<void>
 }
 
 /** Minimal storage surface so tests can inject an in-memory store. */
@@ -81,7 +83,7 @@ export class LocalRepository implements Repository {
       const i = db.projects.findIndex((p) => p.id === id)
       if (i < 0) throw new Error('Project not found')
       const prev = db.projects[i]
-      db.projects[i] = { ...data, id, code: prev.code, design: prev.design, summary: prev.summary, createdAt: prev.createdAt, updatedAt: now() }
+      db.projects[i] = { ...data, id, code: prev.code, design: prev.design, summary: prev.summary, site: prev.site, createdAt: prev.createdAt, updatedAt: now() }
       this.write(db); return db.projects[i]
     }
     db.seq += 1
@@ -98,6 +100,16 @@ export class LocalRepository implements Repository {
     p.design = design
     if (summary) p.summary = { ...p.summary, ...summary }
     if (p.status === 'lead' || p.status === 'survey') p.status = 'design'
+    p.updatedAt = now()
+    this.write(db)
+  }
+  async saveSite(id: string, site: SiteLayout) {
+    const db = this.read()
+    const p = db.projects.find((x) => x.id === id)
+    if (!p) throw new Error('Project not found')
+    if (site.roof.length && site.roof.length < 3) throw new ValidationError({ roof: 'A roof outline needs at least three points' })
+    p.site = site
+    if (p.status === 'lead') p.status = 'survey'
     p.updatedAt = now()
     this.write(db)
   }

@@ -12,14 +12,18 @@ MIT licence — see [LICENSE](LICENSE), which is kept unchanged. The original So
 
 - Dashboard, customers and projects (`#/`, `#/customers`, `#/projects/:id`), each project with its own saved 3D design
   (`#/projects/:id/design`); the original free designer is at `#/designer`.
+- Site workspace (`#/projects/:id/site`, phase 2): detect or draw the roof on a map, edit the boundary, add obstacles and
+  setbacks, auto-place modules, read the rooftop analysis, then open the layout as a 3D design. Optional keys:
+  `VITE_GOOGLE_MAPS_KEY` (satellite tiles) and `GOOGLE_SOLAR_API_KEY` (server-only, Solar API roof data). See `.env.example`.
 - Data is stored in the browser on this device for now; a Supabase backend plugs in behind `src/solbid/repository.ts`.
 - Vercel functions in `api/`: `/api/pvgis/*` and `/api/overpass` (the same proxies the dev server provides) and
-  `/api/health`. To use PVGIS irradiance on Vercel, set `VITE_ENABLE_PVGIS=true` in the project's environment variables.
+  `/api/health`, `/api/solar/building`. To use PVGIS irradiance on Vercel, set `VITE_ENABLE_PVGIS=true` in the project's environment variables.
 
 ```bash
 npm test                         # unit tests (Vitest) + type check of the api/ functions
 npm run build && npx vite preview --port 4173 &
 NODE_PATH=$(npm root -g) node tests/e2e/smoke.mjs http://localhost:4173   # browser test (Playwright, desktop + phone)
+NODE_PATH=$(npm root -g) node tests/e2e/site.mjs http://localhost:4173    # site workspace browser test (stubbed map data)
 ```
 
 ---
