@@ -32,4 +32,10 @@ loadConfig(store).finally(() => {
   attachAutosave(store)
   splash?.setProgress(0.45, 'Mounting UI')
   app.mount('#app')
+  // The 3D Viewer dismisses the splash once its scene renders; every other screen (dashboard, projects, site
+  // workspace) has no scene, so dismiss it as soon as the first route is ready.
+  router.isReady().then(() => {
+    const path = router.currentRoute.value.path
+    if (!(path === '/designer' || path.endsWith('/design'))) splash?.done()
+  })
 })

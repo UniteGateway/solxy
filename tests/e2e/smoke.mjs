@@ -39,8 +39,10 @@ async function run(label, ctxOpts) {
     await f.getByLabel('Target capacity (kWp)').fill('100')
     await f.getByLabel('Monthly units (kWh)').fill('3000')
     await shot('project-form')
-    await f.getByRole('button', { name: 'Save and open designer' }).click()
-    await page.waitForURL(/#\/projects\/[^/]+\/design$/)
+    await f.getByRole('button', { name: 'Save and lay out the site' }).click()
+    await page.waitForURL(/#\/projects\/[^/]+\/site$/)
+    await page.locator('[data-site-map]').waitFor()
+    await page.goto(page.url().replace(/\/site$/, '/design'))
 
     // The original 3D designer, bound to the project.
     await page.locator('canvas').first().waitFor({ timeout: 30000 })

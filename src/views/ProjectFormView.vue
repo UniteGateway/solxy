@@ -41,7 +41,7 @@ async function save(openDesigner = false) {
   busy.value = true; errors.value = {}; message.value = ''
   try {
     const p = await store.saveProject(input.value, project.value?.id)
-    if (openDesigner) router.push(`/projects/${p.id}/design`)
+    if (openDesigner) router.push(`/projects/${p.id}/site`)
     else if (!project.value) router.replace(`/projects/${p.id}`).then(() => { project.value = p; message.value = 'Project created.' })
     else { project.value = p; message.value = 'Project saved.' }
   } catch (e) {
@@ -78,7 +78,7 @@ async function remove() {
       <template v-else>
         <section class="sb-hero"><div><p class="sb-eyebrow">{{ project ? project.code : 'New project' }}</p><h1>{{ project ? project.name : 'New project' }}</h1>
           <p v-if="project?.summary?.systemKWp" class="sb-lead">Designed {{ fmtKWp(project.summary.systemKWp) }}<template v-if="project.summary.annualKWh"> · {{ fmtKWh(project.summary.annualKWh) }} per year (estimate)</template></p></div>
-          <div v-if="project" class="sb-hero-actions"><button type="button" class="sb-btn sb-btn-primary" @click="router.push(`/projects/${project.id}/design`)">Open design</button></div>
+          <div v-if="project" class="sb-hero-actions"><button type="button" class="sb-btn" data-open-site @click="router.push(`/projects/${project.id}/site`)">Site layout</button><button type="button" class="sb-btn sb-btn-primary" @click="router.push(`/projects/${project.id}/design`)">Open 3D design</button></div>
         </section>
         <p v-if="message" class="sb-alert" role="status">{{ message }}</p>
         <form class="sb-card sb-form" data-form="project" @submit.prevent="save(false)">
@@ -121,7 +121,7 @@ async function remove() {
           <label>Notes<textarea v-model="f.notes" class="sb-input" rows="3" /></label>
           <div class="sb-row">
             <button type="submit" class="sb-btn" :disabled="busy">{{ project ? 'Save' : 'Create project' }}</button>
-            <button type="button" class="sb-btn sb-btn-primary" :disabled="busy" @click="save(true)">Save and open designer</button>
+            <button type="button" class="sb-btn sb-btn-primary" :disabled="busy" @click="save(true)">Save and lay out the site</button>
             <button v-if="project" type="button" class="sb-btn sb-btn-ghost sb-right" @click="remove">Delete project</button>
           </div>
         </form>

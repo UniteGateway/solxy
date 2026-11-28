@@ -42,6 +42,25 @@ pass. Nothing is merged to the production branch without approval.
 
 ## Phase 2 — Site capture and backend
 
+**Status (branch `solbid/phase-2-site`): site workspace built.** `#/projects/:id/site`:
+- Roof detection: OpenStreetMap building footprints via `/api/overpass` (no key), plus Google Solar API
+  `buildingInsights` through `api/solar/building.ts` when `GOOGLE_SOLAR_API_KEY` is set (server-only). Where Google
+  has no coverage the function returns `no_coverage` and the page says so. When OSM has no outline, the Google
+  bounding box is used as a starting rectangle for the user to edit. Otherwise the user draws the roof.
+- Draw roof, edit boundary (drag corners, click mid-points to add, double-click to remove), obstacles, edge setback.
+- Automatic module placement (`src/solbid/site/geometry.ts`): rows along the roof's long side or a set bearing,
+  portrait/landscape, tilt, row gap from the winter-solstice 09:00–15:00 shading criterion.
+- Rooftop analysis: roof area, usable area, panel count, kWp, annual generation (PVGIS when enabled; otherwise a
+  clear-sky **upper limit**, labelled as such).
+- Satellite base map from the Google Map Tiles API when `VITE_GOOGLE_MAPS_KEY` is set; street map otherwise.
+- "Open 3D design" builds the existing 3D scene from the layout (building = the roof's minimum bounding rectangle at
+  its real bearing; flat roof for RCC and ground, gable for sheds; placed rows as panel arrays).
+
+Still to do in Phase 2: importing Solar API roof segments as separate 3D roof planes, Places Autocomplete, the
+Supabase backend.
+
+Original plan:
+
 - Google Maps JavaScript API address search (Places Autocomplete) + satellite basemap (browser key restricted by
   referrer, read from `VITE_GOOGLE_MAPS_KEY`).
 - Google Solar API `buildingInsights` via a Vercel function (server key, never in the bundle): roof segments, pitch,

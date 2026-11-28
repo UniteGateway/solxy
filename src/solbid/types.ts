@@ -41,6 +41,21 @@ export interface DesignSummary {
   analysedAt?: string
 }
 
+/** Site layout from the 2D site workspace (/projects/:id/site). Outlines are lat/lng; figures are computed, never typed in. */
+export interface SiteLayout {
+  roof: { lat: number; lng: number }[]
+  obstacles: { lat: number; lng: number }[][]
+  roofSource: 'osm' | 'google_solar' | 'drawn'
+  setbackM: number
+  module: { wp: number; lengthM: number; widthM: number; portrait: boolean }
+  tiltDeg: number
+  /** Row direction as a compass bearing (degrees clockwise from north). */
+  rowBearingDeg: number
+  /** Panel facing, degrees from south, positive west (PVGIS convention). */
+  azimuthDeg: number
+  results?: { roofAreaM2: number; usableAreaM2: number; panelCount: number; dcKWp: number; annualKWh?: number; specificYield?: number; yieldSource?: 'pvgis' | 'clear-sky'; computedAt: string }
+}
+
 export interface Project {
   id: string
   code: string
@@ -60,12 +75,13 @@ export interface Project {
   /** Snapshot from the existing designer's serializeConfig(); undefined until the design is opened once. */
   design?: Record<string, unknown>
   summary?: DesignSummary
+  site?: SiteLayout
   createdAt: string
   updatedAt: string
 }
 
 export type CustomerInput = Omit<Customer, 'id' | 'createdAt' | 'updatedAt'>
-export type ProjectInput = Omit<Project, 'id' | 'code' | 'createdAt' | 'updatedAt' | 'design' | 'summary'>
+export type ProjectInput = Omit<Project, 'id' | 'code' | 'createdAt' | 'updatedAt' | 'design' | 'summary' | 'site'>
 
 /** Validation shared by the forms and the repository; returns field → message. */
 export function validateCustomer(c: Partial<CustomerInput>): Record<string, string> {

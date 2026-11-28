@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { repository, ValidationError } from '../solbid/repository'
-import type { Customer, CustomerInput, DesignSummary, Project, ProjectInput, ProjectStatus } from '../solbid/types'
+import type { Customer, CustomerInput, DesignSummary, Project, ProjectInput, ProjectStatus, SiteLayout } from '../solbid/types'
 import { STATUS_ORDER } from '../solbid/types'
 
 /** Customers and projects for the dashboard. All writes go through the repository. */
@@ -27,11 +27,12 @@ export const useProjectsStore = defineStore('projects', {
     async saveProject(input: ProjectInput, id?: string) { const p = await repository().saveProject(input, id); await this.load(); return p },
     async deleteProject(id: string) { await repository().deleteProject(id); await this.load() },
     async setStatus(p: Project, status: ProjectStatus) {
-      const { id, code, createdAt, updatedAt, design, summary, ...input } = p
-      void code; void createdAt; void updatedAt; void design; void summary
+      const { id, code, createdAt, updatedAt, design, summary, site, ...input } = p
+      void code; void createdAt; void updatedAt; void design; void summary; void site
       await this.saveProject({ ...input, status }, id)
     },
     async saveDesign(id: string, design: Record<string, unknown>, summary?: DesignSummary) { await repository().saveDesign(id, design, summary) },
+    async saveSite(id: string, site: SiteLayout) { await repository().saveSite(id, site); await this.load() },
   },
 })
 export { ValidationError }
