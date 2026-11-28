@@ -12,12 +12,14 @@ MIT licence — see [LICENSE](LICENSE), which is kept unchanged. The original So
 
 - Dashboard, customers and projects (`#/`, `#/customers`, `#/projects/:id`), each project with its own saved 3D design
   (`#/projects/:id/design`); the original free designer is at `#/designer`.
-- Site workspace (`#/projects/:id/site`, phase 2): detect or draw the roof on a map, edit the boundary, add obstacles and
-  setbacks, auto-place modules, read the rooftop analysis, then open the layout as a 3D design. Optional keys:
-  `VITE_GOOGLE_MAPS_KEY` (satellite tiles) and `GOOGLE_SOLAR_API_KEY` (server-only, Solar API roof data). See `.env.example`.
+- Site workspace (`#/projects/:id/site`, phase 2): search by address / PIN / coordinates or GPS; detect the roof
+  (Google Solar API building mask + surface model, or OpenStreetMap) and confirm it; draw and edit several roof sections;
+  mark obstructions; auto-place, compare and hand-edit modules; run the generation analysis; save versions; export JSON
+  or a printable feasibility report; open the layout in 3D. Module library at `#/equipment`. Setup, status and tests:
+  [docs/solbid/PHASE2.md](docs/solbid/PHASE2.md). Optional keys: see `.env.example`.
 - Data is stored in the browser on this device for now; a Supabase backend plugs in behind `src/solbid/repository.ts`.
 - Vercel functions in `api/`: `/api/pvgis/*` and `/api/overpass` (the same proxies the dev server provides) and
-  `/api/health`, `/api/solar/building`. To use PVGIS irradiance on Vercel, set `VITE_ENABLE_PVGIS=true` in the project's environment variables.
+  `/api/health`, `/api/solar/{building,layers,geotiff}`. To use PVGIS irradiance on Vercel, set `VITE_ENABLE_PVGIS=true` in the project's environment variables.
 
 ```bash
 npm test                         # unit tests (Vitest) + type check of the api/ functions

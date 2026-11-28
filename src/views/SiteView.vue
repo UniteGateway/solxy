@@ -1,25 +1,29 @@
 <script setup lang="ts">
-// Site workspace: find the roof on a map, trace or detect its outline, mark obstacles, place modules automatically and
-// read the rooftop analysis — then hand the layout to the 3D designer. Every figure is computed from the outline;
-// annual generation is a labelled estimate before shading.
-import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
+// Site workspace (Phase 2): locate the property, detect or draw roof sections, mark obstructions, place and edit
+// modules, compare layouts, run the generation analysis, save versions, export, and open the result in 3D.
+// Every figure is computed from the drawn geometry or comes from a named source; nothing is filled in by guesswork.
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { useProjectsStore } from '../stores/projects'
+import { useSiteStore } from '../stores/site'
 import { serializeConfig, useSceneStore } from '../stores/scene'
-import { SITE_TYPES, type Project, type SiteLayout, type SiteType } from '../solbid/types'
+import { repository } from '../solbid/repository'
+import type { ModuleRecord, Project } from '../solbid/types'
 import { fmtKWh, fmtKWp } from '../solbid/format'
-import { geocodeAddress } from '../services/location'
-import { FEATURES } from '../config/features'
-import { area, bearingOf, centroidLL, insetPolygon, interRowGap, minBoundingRect, placeModules, projector, type LatLng, type Poly } from '../solbid/site/geometry'
+import { centroidLL, edgeLengths, pointInPolygon, projector, rectFrom3, type LatLng } from '../solbid/site/geometry'
+import { MOUNT_MODES, OBSTRUCTIONS, SECTION_KINDS, fmtArea, fmtLen, type ObstructionKind, type RoofSource, type SectionKind } from '../solbid/site/model'
 import { detectFromOsm } from '../solbid/site/footprint'
-import { estimateYield, type YieldEstimate } from '../solbid/site/yield'
-import { sceneFromSite } from '../solbid/site/toScene'
+import { fetchBuilding, roofFromGoogleMask, SolarError } from '../solbid/site/solarClient'
+import { gpsLocation, placeDetails, searchPlace, suggest, type Suggestion } from '../solbid/site/places'
+import { sceneFromLayout } from '../solbid/site/toScene'
 import { GOOGLE_MAPS_KEY, googleSatelliteLayer, osmLayer } from '../solbid/site/tiles'
+import { downloadJson } from '../solbid/site/exportData'
 
 const props = defineProps<{ id: string }>()
 const projects = useProjectsStore()
+const site = useSiteStore()
 const scene = useSceneStore()
 const router = useRouter()
 const project = ref<Project | undefined>()
@@ -27,349 +31,519 @@ const state = ref<'loading' | 'ready' | 'missing'>('loading')
 const saved = ref<'saved' | 'saving' | 'error'>('saved')
 const notice = ref<{ kind: 'info' | 'warn' | 'error'; text: string } | null>(null)
 const busy = ref('')
+const root = ref<HTMLDivElement | null>(null)
 const mapEl = ref<HTMLDivElement | null>(null)
 const map = shallowRef<L.Map>()
-const baseMap = ref<'satellite' | 'street'>('street')
-const panelOpen = ref(typeof window !== 'undefined' && window.innerWidth > 900)
+const wide = typeof window !== 'undefined' && window.innerWidth > 1100
+const showLeft = ref(wide), showRight = ref(wide)
+const baseView = ref<'street' | 'google' | 'satellite' | 'hybrid'>('street')
+const modules = ref<ModuleRecord[]>([])
+const compare = ref<ReturnType<typeof site.options> | null>(null)
 
-// Module defaults are a typical 144-half-cell module; the user edits them to the chosen datasheet.
-const TILT_DEFAULT: Record<SiteType, number> = { rcc_roof: 10, industrial_shed: 5, ground_mount: 15 }
-const HEIGHT_DEFAULT: Record<SiteType, number> = { rcc_roof: 10, industrial_shed: 8, ground_mount: 0.3 }
-const s = reactive({
-  roof: [] as LatLng[],
-  obstacles: [] as LatLng[][],
-  roofSource: 'drawn' as SiteLayout['roofSource'],
-  setbackM: 1,
-  module: { wp: 550, lengthM: 2.278, widthM: 1.134, portrait: false },
-  tiltDeg: 10,
-  rowBearingAuto: true,
-  rowBearingDeg: 90,
-  rowGapAuto: true,
-  rowGapM: 0,
-  colGapM: 0.02,
-  heightM: 10,
-  placed: false,
-})
-const mode = ref<'idle' | 'roof' | 'obstacle' | 'edit'>('idle')
+type Mode = 'idle' | 'roof' | 'obstacle' | 'measure' | 'edit' | 'add-panel'
+const mode = ref<Mode>('idle')
+const shape = ref<'polygon' | 'rect'>('polygon')
+const obstacleKind = ref<ObstructionKind>('water_tank')
 const draft = ref<LatLng[]>([])
-const solarRef = ref<null | { quality: string; imageryDate?: string; roofAreaM2?: number; maxPanels?: number; panelCapacityW?: number; segments: number }>(null)
-const yieldEst = ref<YieldEstimate | null>(null)
-const yieldBusy = ref(false)
+const marker = ref<LatLng | null>(null)
+const units = computed(() => site.layout.units)
+const R = computed(() => site.result)
+
+// ── Search ───────────────────────────────────────────────────────────────────
 const query = ref('')
-
-const siteType = computed<SiteType>(() => project.value?.siteType ?? 'rcc_roof')
-const shed = computed(() => siteType.value === 'industrial_shed')
-const origin = computed<LatLng | null>(() => (s.roof.length >= 3 ? centroidLL(s.roof) : null))
-const proj = computed(() => (origin.value ? projector(origin.value) : null))
-const roofXY = computed<Poly>(() => (proj.value ? s.roof.map(proj.value.toXY) : []))
-const obstaclesXY = computed<Poly[]>(() => (proj.value ? s.obstacles.filter((o) => o.length >= 3).map((o) => o.map(proj.value!.toXY)) : []))
-const mbr = computed(() => (roofXY.value.length >= 3 ? minBoundingRect(roofXY.value) : null))
-const autoBearing = computed(() => (mbr.value ? Math.round(bearingOf(mbr.value.angle) * 10) / 10 : 90))
-const rowBearing = computed(() => (s.rowBearingAuto ? autoBearing.value : s.rowBearingDeg))
-const rowAngle = computed(() => ((90 - rowBearing.value) * Math.PI) / 180)
-const upTilt = computed(() => (s.module.portrait ? s.module.lengthM : s.module.widthM))
-const mountTilt = computed(() => s.tiltDeg) // shed: roof pitch (modules flush); RCC / ground: mounting-structure tilt
-const autoRowGap = computed(() => (shed.value ? 0.02 : Math.max(0.02, interRowGap(origin.value?.lat ?? project.value?.latitude ?? 20, mountTilt.value, upTilt.value))))
-const rowGap = computed(() => (s.rowGapAuto ? autoRowGap.value : s.rowGapM))
-const usableXY = computed<Poly>(() => (roofXY.value.length >= 3 ? insetPolygon(roofXY.value, s.setbackM) : []))
-const modules = computed<Poly[]>(() => {
-  if (!s.placed || usableXY.value.length < 3) return []
-  return placeModules({ usable: usableXY.value, obstacles: obstaclesXY.value, moduleLength: s.module.lengthM, moduleWidth: s.module.widthM, portrait: s.module.portrait,
-    tiltDeg: mountTilt.value, rowAngle: rowAngle.value, rowGap: rowGap.value, colGap: s.colGapM })
+const suggestions = ref<Suggestion[]>([])
+let sugTimer: ReturnType<typeof setTimeout> | undefined
+watch(query, (q) => {
+  clearTimeout(sugTimer)
+  if (!GOOGLE_MAPS_KEY) return
+  sugTimer = setTimeout(async () => { try { suggestions.value = await suggest(q) } catch { suggestions.value = [] } }, 250)
 })
-const obstacleArea = computed(() => obstaclesXY.value.reduce((a, o) => a + area(o), 0))
-const roofArea = computed(() => (roofXY.value.length >= 3 ? area(roofXY.value) : 0))
-const usableArea = computed(() => Math.max(0, (usableXY.value.length >= 3 ? area(usableXY.value) : 0) - obstacleArea.value))
-const dcKWp = computed(() => Math.round(modules.value.length * s.module.wp) / 1000)
-
-// Panels face across the rows, towards the equator. Azimuth in PVGIS convention: degrees from south, positive west.
-function facings(): number[] {
-  const b = rowBearing.value, south = (origin.value?.lat ?? 0) >= 0
-  const c = [(b + 90) % 360, (b + 270) % 360]
-  const toAspect = (compass: number) => { let a = compass - 180; if (a <= -180) a += 360; return Math.round(a * 10) / 10 }
-  if (shed.value) return c.map(toAspect) // both pitches of a gable shed carry modules
-  const best = c.sort((x, y) => Math.abs(((south ? 180 : 0) - x + 540) % 360 - 180) - Math.abs(((south ? 180 : 0) - y + 540) % 360 - 180))[0]
-  return [toAspect(best)]
+function goTo(p: LatLng, label: string, zoom = 19) {
+  marker.value = { lat: p.lat, lng: p.lng }
+  map.value?.setView([p.lat, p.lng], zoom, { animate: false })
+  notice.value = { kind: 'info', text: `${label}. Drag the orange pin onto the customer’s building, then Detect roof or Draw roof.` }
 }
-let yieldSeq = 0
-async function runYield() {
-  const seq = ++yieldSeq
-  if (!origin.value || !modules.value.length) { yieldEst.value = null; return }
-  yieldBusy.value = true
-  try {
-    const f = facings()
-    const parts = await Promise.all(f.map((a) => estimateYield(origin.value!.lat, origin.value!.lng, dcKWp.value / f.length, s.tiltDeg, a, scene.systemDeratePct ?? 85)))
-    if (seq !== yieldSeq) return
-    yieldEst.value = { annualKWh: parts.reduce((a, p) => a + p.annualKWh, 0), specificYield: Math.round(parts.reduce((a, p) => a + p.specificYield, 0) / parts.length), source: parts.every((p) => p.source === 'pvgis') ? 'pvgis' : 'clear-sky' }
-  } finally { if (seq === yieldSeq) yieldBusy.value = false }
+async function search() {
+  if (!query.value.trim()) return
+  busy.value = 'search'; suggestions.value = []
+  try { const p = await searchPlace(query.value); goTo(p, `Found: ${p.label}`) } catch (e) { notice.value = { kind: 'error', text: (e as Error).message } } finally { busy.value = '' }
+}
+async function pick(s: Suggestion) {
+  suggestions.value = []; query.value = s.text
+  try { const p = await placeDetails(s.id); goTo(p, `Found: ${p.label}`) } catch (e) { notice.value = { kind: 'error', text: (e as Error).message } }
+}
+async function gps() {
+  busy.value = 'gps'
+  try { const p = await gpsLocation(); goTo(p, p.label) } catch (e) { notice.value = { kind: 'error', text: (e as Error).message } } finally { busy.value = '' }
+}
+async function saveLocation() {
+  if (!project.value || !marker.value) return
+  const { id, code, createdAt, updatedAt, design, summary, site: _s, revision, revisions, ...input } = project.value
+  void code; void createdAt; void updatedAt; void design; void summary; void _s; void revision; void revisions
+  project.value = await projects.saveProject({ ...input, latitude: Math.round(marker.value.lat * 1e6) / 1e6, longitude: Math.round(marker.value.lng * 1e6) / 1e6 }, id)
+  notice.value = { kind: 'info', text: 'Project location updated from the pin.' }
 }
 
-// ── Map drawing ────────────────────────────────────────────────────────────
-const layers = { roof: L.layerGroup(), usable: L.layerGroup(), obstacles: L.layerGroup(), modules: L.layerGroup(), draft: L.layerGroup(), handles: L.layerGroup() }
+// ── Detection ────────────────────────────────────────────────────────────────
+const SOLAR_MSG: Record<string, string> = {
+  not_configured: 'Google Solar API is not configured on this deployment', not_deployed: 'Google Solar API is not available on this server',
+  no_coverage: 'Google Solar API has no rooftop data for this location', invalid_key: 'The Google Solar API key was rejected', quota_exceeded: 'Google Solar API quota exceeded',
+  rate_limited: 'Too many roof lookups — try again in a few minutes', budget_exhausted: 'Today’s Solar API budget is used up', unreachable: 'The roof data service could not be reached',
+}
+async function detect() {
+  const at = marker.value ?? (map.value ? { lat: map.value.getCenter().lat, lng: map.value.getCenter().lng } : null)
+  if (!at) return
+  busy.value = 'detect'; notice.value = null; site.candidate = null
+  const notes: string[] = []
+  let g: any = null
+  try { g = await fetchBuilding(at); site.setGoogle(g) } catch (e) { const c = e instanceof SolarError ? e.code : 'unreachable'; notes.push(`${SOLAR_MSG[c] ?? (e as Error).message}.`) }
+  if (g) {
+    try {
+      const m = await roofFromGoogleMask(at)
+      if (m) {
+        const segs = [...(g.segments ?? [])].sort((a: any, b: any) => b.areaM2 - a.areaM2)
+        const main = segs[0], slopedRoof = main && main.pitchDeg >= 8
+        site.candidate = { outline: m.outline, source: 'google_mask', heightM: m.heightM, quality: m.quality, imageryDate: m.imageryDate,
+          kind: slopedRoof ? (site.siteType === 'industrial_shed' ? 'shed' : 'pitched') : undefined, pitchDeg: slopedRoof ? Math.round(main.pitchDeg) : undefined, facingDeg: slopedRoof ? Math.round(main.azimuthDeg) : undefined,
+          note: `Outline traced from Google’s building mask (${String(m.quality).toLowerCase()} quality imagery${m.imageryDate ? `, ${m.imageryDate}` : ''})${m.heightM ? `; height ${m.heightM} m from the surface model` : ''}. Google found ${segs.length} roof plane${segs.length === 1 ? '' : 's'}${slopedRoof ? ` — the largest slopes ${Math.round(main.pitchDeg)}° facing ${Math.round(main.azimuthDeg)}°` : ''}.` }
+      }
+    } catch (e) { notes.push(`Google roof outline unavailable (${(e as Error).message}).`) }
+  }
+  if (!site.candidate) {
+    try {
+      const fp = await detectFromOsm(at)
+      if (fp) site.candidate = { outline: fp.outline, source: 'osm', note: `Outline from OpenStreetMap (${fp.containsPoint ? 'building under the pin' : `nearest building, ${fp.distanceM} m from the pin`}).` }
+    } catch (e) { notes.push(`${(e as Error).message}.`) }
+  }
+  if (site.candidate) map.value?.fitBounds(L.latLngBounds(site.candidate.outline.map(ll)).pad(0.5), { maxZoom: 20, animate: false })
+  notice.value = site.candidate ? (notes.length ? { kind: 'info', text: notes.join(' ') } : null) : { kind: 'warn', text: `${notes.join(' ')} No building outline found here. Draw the roof instead.`.trim() }
+  busy.value = ''
+}
+function confirmCandidate() {
+  const c = site.candidate; if (!c) return
+  site.addSection(c.outline, c.source, { confirmed: true, ...(c.kind ? { kind: c.kind } : {}), ...(c.heightM ? { heightM: c.heightM, heightSource: 'google_dsm' as const } : {}),
+    ...(c.pitchDeg != null ? { pitchDeg: c.pitchDeg, facingDeg: c.facingDeg ?? 180, mount: 'flush' as const } : {}) })
+  site.candidate = null
+  notice.value = { kind: 'info', text: 'Roof added. Check the corners against the imagery (Edit corners), mark obstructions, then Auto place panels.' }
+}
+function rejectCandidate() { site.candidate = null; notice.value = { kind: 'info', text: 'Move the pin onto the right building and detect again, or draw the roof.' } }
+
+// ── Drawing ──────────────────────────────────────────────────────────────────
+function start(m: Mode) {
+  draft.value = []; mode.value = m
+  const what = m === 'roof' ? 'roof section' : m === 'obstacle' ? OBSTRUCTIONS[obstacleKind.value].label.toLowerCase() : ''
+  notice.value = m === 'roof' || m === 'obstacle' ? { kind: 'info', text: shape.value === 'rect' ? `Rectangle: click two corners along one edge of the ${what}, then a point on the opposite edge.` : `Click each corner of the ${what}, then press Finish.` }
+    : m === 'measure' ? { kind: 'info', text: 'Click points to measure; the total length shows on the map.' }
+    : m === 'add-panel' ? { kind: 'info', text: 'Click inside a roof section to add a module.' } : null
+}
+function finish() {
+  const pts = draft.value
+  if (pts.length < 3) { notice.value = { kind: 'warn', text: 'A shape needs at least three corners.' }; return }
+  if (mode.value === 'roof') site.addSection(pts, 'drawn')
+  else if (mode.value === 'obstacle') site.addObstruction(obstacleKind.value, pts)
+  draft.value = []; mode.value = 'idle'; notice.value = null
+}
+function cancel() { draft.value = []; mode.value = 'idle'; notice.value = null }
+function onMapClick(e: L.LeafletMouseEvent) {
+  const p = { lat: e.latlng.lat, lng: e.latlng.lng }
+  if (mode.value === 'roof' || mode.value === 'obstacle') {
+    draft.value = [...draft.value, p]
+    if (shape.value === 'rect' && draft.value.length === 3) {
+      const P = projector(draft.value[0])
+      const [a, b, c] = draft.value.map(P.toXY)
+      draft.value = rectFrom3(a, b, c).map(P.toLatLng)
+      finish()
+    }
+  } else if (mode.value === 'measure') draft.value = [...draft.value, p]
+  else if (mode.value === 'add-panel') {
+    const P = projector(p)
+    const sec = site.layout.sections.find((s) => pointInPolygon({ x: 0, y: 0 }, s.outline.map(P.toXY)))
+    if (sec) site.addPanel(sec.id, p); else notice.value = { kind: 'warn', text: 'Click inside a roof section.' }
+  } else site.selected = null
+}
+const measureM = computed(() => { if (draft.value.length < 2) return 0; const P = projector(draft.value[0]); const xy = draft.value.map(P.toXY); return xy.slice(1).reduce((a, p, i) => a + Math.hypot(p.x - xy[i].x, p.y - xy[i].y), 0) })
+
+// ── Map rendering ────────────────────────────────────────────────────────────
 const ll = (p: LatLng): L.LatLngTuple => [p.lat, p.lng]
+const G = { sections: L.layerGroup(), usable: L.layerGroup(), obs: L.layerGroup(), mods: L.layerGroup(), cand: L.layerGroup(), draft: L.layerGroup(), handles: L.layerGroup(), labels: L.layerGroup() }
+let pin: L.Marker | undefined
+const renderer = L.canvas({ padding: 0.3, tolerance: 2 })
 function render() {
   if (!map.value) return
-  layers.roof.clearLayers(); layers.usable.clearLayers(); layers.obstacles.clearLayers(); layers.modules.clearLayers(); layers.draft.clearLayers()
-  if (s.roof.length >= 3) L.polygon(s.roof.map(ll), { color: '#FF7900', weight: 2, dashArray: '6 4', fillOpacity: 0.08 }).addTo(layers.roof)
-  if (proj.value && usableXY.value.length >= 3 && s.setbackM > 0) L.polygon(usableXY.value.map((p) => ll(proj.value!.toLatLng(p))), { color: '#ffffff', weight: 1, dashArray: '2 4', fill: false, interactive: false }).addTo(layers.usable)
-  for (const o of s.obstacles) if (o.length >= 3) L.polygon(o.map(ll), { color: '#d93025', weight: 1.5, fillOpacity: 0.35 }).addTo(layers.obstacles)
-  if (proj.value) for (const m of modules.value) L.polygon(m.map((p) => ll(proj.value!.toLatLng(p))), { color: '#0b2a5c', weight: 0.6, fillColor: '#1f4e9c', fillOpacity: 0.85, interactive: false }).addTo(layers.modules)
+  Object.values(G).forEach((g) => g !== G.handles && g.clearLayers())
+  const sel = site.selected
+  for (const s of site.layout.sections) {
+    if (s.outline.length < 3) continue
+    const on = sel?.type === 'section' && sel.id === s.id
+    L.polygon(s.outline.map(ll), { renderer, color: '#FF7900', weight: on ? 3 : 2, dashArray: on ? undefined : '6 4', fillOpacity: on ? 0.12 : 0.06 })
+      .on('click', (e) => { if (mode.value !== 'idle' && mode.value !== 'edit') return; L.DomEvent.stop(e); site.selected = { type: 'section', id: s.id } }).addTo(G.sections)
+  }
+  for (const s of R.value.sections) if (s.usable.length >= 3) L.polygon(s.usable.map(ll), { renderer, color: '#ffffff', weight: 1, dashArray: '2 4', fill: false, interactive: false }).addTo(G.usable)
+  for (const o of site.layout.obstructions) {
+    const on = sel?.type === 'obstruction' && sel.id === o.id
+    const green = o.kind === 'tree'
+    L.polygon(o.outline.map(ll), { renderer, color: green ? '#1e8e3e' : '#d93025', weight: on ? 3 : 1.5, fillOpacity: 0.35 })
+      .on('click', (e) => { if (mode.value !== 'idle') return; L.DomEvent.stop(e); site.selected = { type: 'obstruction', id: o.id } }).addTo(G.obs)
+  }
+  for (const m of R.value.modules) {
+    const on = sel?.type === 'panel' && sel.id === m.id
+    L.polygon(m.rect.map(ll), { renderer, color: on ? '#ffcc00' : m.valid ? '#0b2a5c' : '#d93025', weight: on ? 2 : 0.6, fillColor: m.valid ? '#1f4e9c' : '#d93025', fillOpacity: m.valid ? 0.85 : 0.5 })
+      .on('click', (e) => { if (mode.value !== 'idle') return; L.DomEvent.stop(e); site.selected = { type: 'panel', id: m.id } }).addTo(G.mods)
+  }
+  if (site.candidate) L.polygon(site.candidate.outline.map(ll), { renderer, color: '#00b3e6', weight: 3, dashArray: '8 6', fillOpacity: 0.12, interactive: false }).addTo(G.cand)
   if (draft.value.length) {
-    L.polyline(draft.value.map(ll), { color: mode.value === 'obstacle' ? '#d93025' : '#FF7900', weight: 2 }).addTo(layers.draft)
-    for (const p of draft.value) L.circleMarker(ll(p), { radius: 4, color: '#fff', weight: 2, fillColor: '#FF7900', fillOpacity: 1 }).addTo(layers.draft)
+    const c = mode.value === 'obstacle' ? '#d93025' : mode.value === 'measure' ? '#00b3e6' : '#FF7900'
+    L.polyline(draft.value.map(ll), { color: c, weight: 2 }).addTo(G.draft)
+    for (const p of draft.value) L.circleMarker(ll(p), { radius: 4, color: '#fff', weight: 2, fillColor: c, fillOpacity: 1 }).addTo(G.draft)
+    if (mode.value === 'measure' && draft.value.length > 1) L.tooltip({ permanent: true, direction: 'top', className: 'sb-measure' }).setLatLng(ll(draft.value[draft.value.length - 1])).setContent(fmtLen(measureM.value, units.value)).addTo(G.draft)
+  }
+  // Edge lengths of the selected section.
+  const ss = sel?.type === 'section' ? site.section(sel.id) : undefined
+  if (ss && ss.outline.length >= 3) {
+    const P = projector(ss.outline[0]), lens = edgeLengths(ss.outline.map(P.toXY))
+    ss.outline.forEach((p, i) => { const n = ss.outline[(i + 1) % ss.outline.length]; L.tooltip({ permanent: true, direction: 'center', className: 'sb-edge' }).setLatLng([(p.lat + n.lat) / 2, (p.lng + n.lng) / 2]).setContent(fmtLen(lens[i], units.value)).addTo(G.labels) })
   }
 }
 function renderHandles() {
-  layers.handles.clearLayers()
-  if (mode.value !== 'edit' || s.roof.length < 3) return
+  G.handles.clearLayers()
+  const sel = site.selected
+  if (mode.value !== 'edit' || !sel || sel.type === 'panel') return
+  const shapeOf = () => (sel.type === 'section' ? site.section(sel.id)?.outline : site.layout.obstructions.find((o) => o.id === sel.id)?.outline)
+  const pts = shapeOf(); if (!pts) return
   const icon = (cls: string) => L.divIcon({ className: cls, iconSize: [14, 14] })
-  s.roof.forEach((p, i) => {
+  pts.forEach((p, i) => {
     const m = L.marker(ll(p), { draggable: true, icon: icon('sb-vertex'), title: 'Drag to move · double-click to remove' })
-    m.on('drag', (e) => { const q = (e.target as L.Marker).getLatLng(); s.roof[i] = { lat: q.lat, lng: q.lng } })
-    m.on('dblclick', () => { if (s.roof.length > 3) { s.roof.splice(i, 1); renderHandles() } })
-    m.addTo(layers.handles)
-    const n = s.roof[(i + 1) % s.roof.length]
-    const mid = L.marker([(p.lat + n.lat) / 2, (p.lng + n.lng) / 2], { icon: icon('sb-vertex sb-vertex-mid'), title: 'Click to add a corner' })
-    mid.on('click', () => { s.roof.splice(i + 1, 0, { lat: (p.lat + n.lat) / 2, lng: (p.lng + n.lng) / 2 }); renderHandles() })
-    mid.addTo(layers.handles)
+    m.on('dragstart', () => site.checkpoint())
+    m.on('drag', (e) => { const q = (e.target as L.Marker).getLatLng(); const o = shapeOf(); if (o) o[i] = { lat: q.lat, lng: q.lng } })
+    m.on('dragend', () => render())
+    m.on('dblclick', () => { site.edit(() => { const o = shapeOf(); if (o && o.length > 3) o.splice(i, 1) }); renderHandles() })
+    m.addTo(G.handles)
+    const n = pts[(i + 1) % pts.length]
+    L.marker([(p.lat + n.lat) / 2, (p.lng + n.lng) / 2], { icon: icon('sb-vertex sb-vertex-mid'), title: 'Click to add a corner' })
+      .on('click', () => { site.edit(() => { shapeOf()?.splice(i + 1, 0, { lat: (p.lat + n.lat) / 2, lng: (p.lng + n.lng) / 2 }) }); renderHandles() }).addTo(G.handles)
   })
 }
-watch([() => s.roof.map((p) => p.lat + p.lng).join(), () => JSON.stringify(s.obstacles), modules, usableXY, draft], render, { deep: true })
-watch(mode, () => { renderHandles(); render() })
+watch(() => [R.value, site.selected, site.candidate, draft.value, units.value], render, { deep: true })
+watch(() => [mode.value, site.selected, site.layout.sections.length, site.layout.obstructions.length, site.past.length], renderHandles)
+watch(marker, (m) => { if (m && pin) pin.setLatLng(ll(m)) })
 
-function onMapClick(e: L.LeafletMouseEvent) {
-  if (mode.value === 'roof' || mode.value === 'obstacle') draft.value = [...draft.value, { lat: e.latlng.lat, lng: e.latlng.lng }]
-}
-function startDraw(kind: 'roof' | 'obstacle') { draft.value = []; mode.value = kind; notice.value = { kind: 'info', text: kind === 'roof' ? 'Click each corner of the roof, then press Finish.' : 'Click the corners of the obstacle (tank, stair room, skylight), then press Finish.' } }
-function finishDraw() {
-  if (draft.value.length < 3) { notice.value = { kind: 'warn', text: 'A shape needs at least three corners.' }; return }
-  if (mode.value === 'roof') { s.roof = draft.value; s.roofSource = 'drawn'; s.obstacles = [] } else s.obstacles = [...s.obstacles, draft.value]
-  draft.value = []; mode.value = 'idle'; notice.value = null
-}
-function cancelDraw() { draft.value = []; mode.value = 'idle'; notice.value = null }
-function undoPoint() { draft.value = draft.value.slice(0, -1) }
-function toggleEdit() { mode.value = mode.value === 'edit' ? 'idle' : 'edit'; draft.value = [] }
-function removeObstacles() { s.obstacles = [] }
-
-async function search() {
-  if (!query.value.trim()) return
-  busy.value = 'search'; notice.value = null
-  try {
-    const r = await geocodeAddress(query.value)
-    map.value?.setView([r.lat, r.lon], 19)
-    notice.value = { kind: 'info', text: `Found: ${r.displayName}. Centre the map on the building, then Detect roof or Draw roof.` }
-  } catch (e) { notice.value = { kind: 'error', text: (e as Error).message || 'Address not found.' } }
-  finally { busy.value = '' }
-}
-
-async function detect() {
+async function setBase(v: typeof baseView.value) {
   if (!map.value) return
-  const c = map.value.getCenter()
-  const at = { lat: c.lat, lng: c.lng }
-  busy.value = 'detect'; notice.value = null; solarRef.value = null
-  const notes: string[] = []
-  // Google Solar API first (server-side key). 503 = not configured, 404 = no coverage at this location.
-  let google: any = null
-  try {
-    const r = await fetch(`/api/solar/building?lat=${at.lat}&lng=${at.lng}`)
-    const j = await r.json().catch(() => null)
-    if (r.ok) google = j
-    else if (j?.error === 'no_coverage') notes.push('Google Solar API has no rooftop data here.')
-    else if (j?.error !== 'not_configured' && r.status !== 404) notes.push(`Google Solar API unavailable (${j?.message ?? r.status}).`)
-  } catch { /* not deployed (static preview) — fall through to OSM */ }
-  if (google) solarRef.value = { quality: google.quality, imageryDate: google.imageryDate, roofAreaM2: google.roofAreaM2, maxPanels: google.maxPanels, panelCapacityW: google.panelCapacityW, segments: google.segments?.length ?? 0 }
-  try {
-    const fp = await detectFromOsm(at)
-    if (fp) {
-      s.roof = fp.outline; s.roofSource = google ? 'google_solar' : 'osm'; s.obstacles = []
-      notes.unshift(`Roof outline from OpenStreetMap (${fp.containsPoint ? 'building at the map centre' : `nearest building, ${fp.distanceM} m away`}). Check it against the imagery and edit the boundary if needed.`)
-      if (google && !s.rowBearingAuto) s.rowBearingAuto = true
-    } else if (google?.box) {
-      const { sw, ne } = google.box
-      s.roof = [{ lat: sw.lat, lng: sw.lng }, { lat: sw.lat, lng: ne.lng }, { lat: ne.lat, lng: ne.lng }, { lat: ne.lat, lng: sw.lng }]
-      s.roofSource = 'google_solar'; s.obstacles = []
-      notes.unshift('No mapped outline here — starting from the Google Solar API building box. Edit the boundary to match the roof.')
-    } else {
-      notes.unshift('No building found here in OpenStreetMap. Draw the roof outline instead.')
-    }
-  } catch (e) { notes.unshift(`${(e as Error).message}. Draw the roof outline instead.`) }
-  if (s.roof.length >= 3) map.value.fitBounds(L.latLngBounds(s.roof.map(ll)).pad(0.4), { maxZoom: 20 })
-  notice.value = { kind: s.roof.length >= 3 ? 'info' : 'warn', text: notes.join(' ') }
-  busy.value = ''
+  if (v !== 'street' && !GOOGLE_MAPS_KEY) { notice.value = { kind: 'warn', text: 'Google map views need a Google Maps API key on this deployment. Showing the OpenStreetMap street map.' }; v = 'street' }
+  base?.remove()
+  try { base = v === 'street' ? osmLayer() : await googleSatelliteLayer(GOOGLE_MAPS_KEY, fetch, v === 'google' ? 'roadmap' : v) }
+  catch (e) { notice.value = { kind: 'error', text: `${(e as Error).message}. Showing the street map.` }; base = osmLayer(); v = 'street' }
+  base.addTo(map.value); base.bringToBack(); baseView.value = v
+}
+let base: L.TileLayer | undefined
+async function fullscreen() {
+  if (document.fullscreenElement) await document.exitFullscreen()
+  else await root.value?.requestFullscreen?.().catch(() => { notice.value = { kind: 'warn', text: 'Full screen is not available in this browser.' } })
+  setTimeout(() => map.value?.invalidateSize(), 200)
 }
 
+// ── Equipment, analysis, saving, export ────────────────────────────────────
+const moduleId = computed({
+  get: () => site.layout.module.id ?? '',
+  set: (id: string) => { const m = modules.value.find((x) => x.id === id); if (m) site.edit((Lt) => { Lt.module = { id: m.id, name: `${m.manufacturer} ${m.model}`, wp: m.wp, lengthM: m.lengthM, widthM: m.widthM, illustrative: m.illustrative || !m.verified } }) },
+})
 function autoPlace() {
-  if (s.roof.length < 3) { notice.value = { kind: 'warn', text: 'Detect or draw the roof first.' }; return }
-  s.placed = true
-  if (usableXY.value.length < 3) notice.value = { kind: 'warn', text: 'The setback leaves no usable area. Reduce the setback.' }
-  else if (!modules.value.length) notice.value = { kind: 'warn', text: 'No modules fit the usable area with these settings.' }
-  else notice.value = null
+  if (!site.layout.sections.length) { notice.value = { kind: 'warn', text: 'Detect or draw a roof first.' }; return }
+  site.autoPlace()
+  notice.value = R.value.totals.panelCount ? null : { kind: 'warn', text: 'No modules fit with these settings. Check setbacks, obstructions and module size.' }
 }
-
-// ── Persistence ────────────────────────────────────────────────────────────
-function layout(): SiteLayout {
-  const f = facings()
-  return {
-    roof: s.roof.map((p) => ({ ...p })), obstacles: s.obstacles.map((o) => o.map((p) => ({ ...p }))), roofSource: s.roofSource, setbackM: s.setbackM,
-    module: { ...s.module }, tiltDeg: s.tiltDeg, rowBearingDeg: rowBearing.value, azimuthDeg: f[0] ?? 0,
-    results: s.placed && s.roof.length >= 3 ? { roofAreaM2: Math.round(roofArea.value * 10) / 10, usableAreaM2: Math.round(usableArea.value * 10) / 10, panelCount: modules.value.length, dcKWp: dcKWp.value,
-      annualKWh: yieldEst.value?.annualKWh, specificYield: yieldEst.value?.specificYield, yieldSource: yieldEst.value?.source, computedAt: new Date().toISOString() } : undefined,
-  }
+function optimise() {
+  if (!site.layout.sections.length) { notice.value = { kind: 'warn', text: 'Detect or draw a roof first.' }; return }
+  compare.value = site.options(); showRight.value = true
+}
+async function analyse() {
+  if (!R.value.totals.panelCount) { notice.value = { kind: 'warn', text: 'Place panels first.' }; return }
+  await site.runAnalysis()
 }
 let timer: ReturnType<typeof setTimeout> | undefined
 let ready = false
 async function persist() {
   if (!project.value) return
-  try { await projects.saveSite(project.value.id, layout()); saved.value = 'saved' } catch (e) { console.warn('[solbid] site save failed', e); saved.value = 'error' }
+  try { await projects.saveSite(project.value.id, site.snapshot()); saved.value = 'saved'; site.dirty = false } catch (e) { console.warn('[solbid] site save failed', e); saved.value = 'error' }
 }
-function schedule() { if (!ready) return; saved.value = 'saving'; clearTimeout(timer); timer = setTimeout(persist, 800) }
-let yieldTimer: ReturnType<typeof setTimeout> | undefined
-watch([() => modules.value.length, dcKWp, () => s.tiltDeg, rowBearing], () => { clearTimeout(yieldTimer); yieldTimer = setTimeout(runYield, 300) })
-watch([() => JSON.stringify(s), yieldEst], schedule)
+watch(() => [site.layout, site.analysis, site.analysisStale], () => { if (!ready) return; saved.value = 'saving'; clearTimeout(timer); timer = setTimeout(persist, 800) }, { deep: true })
+async function saveNow() { clearTimeout(timer); saved.value = 'saving'; await persist(); notice.value = { kind: 'info', text: 'Project saved.' } }
+async function saveVersion() {
+  if (!project.value) return
+  const note = prompt('Note for this version (optional)', '')
+  if (note === null) return
+  clearTimeout(timer); await persist()
+  project.value = await projects.saveRevision(project.value.id, note)
+  notice.value = { kind: 'info', text: `Saved as version ${(project.value.revision ?? 2) - 1}. You are now editing version ${project.value.revision}.` }
+}
+async function duplicate() {
+  if (!project.value) return
+  clearTimeout(timer); await persist()
+  const p = await projects.duplicateProject(project.value.id)
+  router.push(`/projects/${p.id}`)
+}
+function exportJson() { if (project.value) downloadJson(project.value, site.snapshot(), projects.customerName(project.value.customerId)) }
 
+const notes3d = computed(() => { try { return R.value.origin ? sceneFromLayout(site.layout, R.value).notes : [] } catch { return [] } })
 async function open3d() {
-  if (!project.value || !origin.value || !modules.value.length) { notice.value = { kind: 'warn', text: 'Place modules first.' }; return }
+  if (!project.value || !R.value.origin) { notice.value = { kind: 'warn', text: 'Detect or draw a roof first.' }; return }
   if (project.value.design && !confirm('Replace this project’s current 3D design with one built from the site layout?')) return
-  await persist()
-  const built = sceneFromSite({ roof: s.roof, modules: modules.value, origin: origin.value, rowAngle: rowAngle.value, siteType: siteType.value, heightM: s.heightM, tiltDeg: s.tiltDeg,
-    module: s.module, rowGapM: rowGap.value, colGapM: s.colGapM })
+  clearTimeout(timer); await persist()
+  const b = sceneFromLayout(site.layout, R.value)
   scene.resetScene()
-  Object.assign(scene.$state, {
-    latitude: built.latitude, longitude: built.longitude, house: built.house, housePanels: built.housePanels, neighbors: [],
-    garage: { ...scene.garage, enabled: false }, garagePanels: { enabled: false, bySlope: {} }, panelRatingWp: s.module.wp,
-  })
+  Object.assign(scene.$state, { latitude: b.latitude, longitude: b.longitude, house: b.house, housePanels: b.housePanels, garage: b.garage, garagePanels: b.garagePanels, neighbors: b.neighbors, panelRatingWp: site.layout.module.wp })
   await projects.saveDesign(project.value.id, JSON.parse(JSON.stringify(serializeConfig(scene))))
   router.push(`/projects/${project.value.id}/design`)
 }
 
-async function useBase(kind: 'satellite' | 'street') {
-  if (!map.value) return
-  baseLayer?.remove()
-  if (kind === 'satellite' && GOOGLE_MAPS_KEY) {
-    try { baseLayer = (await googleSatelliteLayer()).addTo(map.value); baseMap.value = 'satellite'; return }
-    catch (e) { notice.value = { kind: 'error', text: `${(e as Error).message}. Showing the street map.` } }
-  }
-  baseLayer = osmLayer().addTo(map.value); baseMap.value = 'street'
+function onKey(e: KeyboardEvent) {
+  if ((e.target as HTMLElement)?.closest('input,select,textarea')) return
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) site.redo(); else site.undo() }
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); site.redo() }
+  else if (e.key === 'Escape') cancel()
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && site.selected) site.deleteSelected()
 }
-let baseLayer: L.TileLayer | undefined
+function resetAll() { if (confirm('Clear all roof sections, obstructions and panels?')) site.reset() }
+const onFs = () => setTimeout(() => map.value?.invalidateSize(), 100)
 
 onMounted(async () => {
   await projects.load()
   const p = projects.projects.find((x) => x.id === props.id || x.code === props.id)
   if (!p) { state.value = 'missing'; return }
   project.value = p
-  s.tiltDeg = TILT_DEFAULT[p.siteType]; s.heightM = HEIGHT_DEFAULT[p.siteType]
-  if (p.site) {
-    Object.assign(s, { roof: p.site.roof, obstacles: p.site.obstacles, roofSource: p.site.roofSource, setbackM: p.site.setbackM, module: { ...p.site.module }, tiltDeg: p.site.tiltDeg, placed: !!p.site.results })
-    if (p.site.results) yieldEst.value = p.site.results.annualKWh != null ? { annualKWh: p.site.results.annualKWh, specificYield: p.site.results.specificYield ?? 0, source: p.site.results.yieldSource ?? 'clear-sky' } : null
-  }
+  site.open(p.id, p.siteType, p.site, p.latitude)
+  modules.value = await repository().listModules()
   state.value = 'ready'
   await new Promise((r) => requestAnimationFrame(r))
   if (!mapEl.value) return
-  const centre: L.LatLngTuple = s.roof.length >= 3 ? ll(centroidLL(s.roof)) : p.latitude != null && p.longitude != null ? [p.latitude, p.longitude] : [20.5937, 78.9629]
-  const m = L.map(mapEl.value, { center: centre, zoom: s.roof.length >= 3 || p.latitude != null ? 19 : 5, maxZoom: 21, zoomControl: true, doubleClickZoom: false })
+  const all = site.layout.sections.flatMap((s) => s.outline)
+  const start: LatLng | null = all.length ? centroidLL(all) : p.latitude != null && p.longitude != null ? { lat: p.latitude, lng: p.longitude } : null
+  const m = L.map(mapEl.value, { center: start ? ll(start) : [20.5937, 78.9629], zoom: start ? 19 : 5, maxZoom: 21, doubleClickZoom: false, preferCanvas: true, renderer })
   map.value = m
-  Object.values(layers).forEach((g) => g.addTo(m))
+  ;(mapEl.value as HTMLDivElement & { __leaflet?: L.Map }).__leaflet = m // lets browser tests turn map coordinates into clicks
+  Object.values(G).forEach((g) => g.addTo(m))
   m.on('click', onMapClick)
-  await useBase(GOOGLE_MAPS_KEY ? 'satellite' : 'street')
-  if (s.roof.length >= 3) m.fitBounds(L.latLngBounds(s.roof.map(ll)).pad(0.4), { maxZoom: 20 })
+  marker.value = p.latitude != null && p.longitude != null ? { lat: p.latitude, lng: p.longitude } : start
+  pin = L.marker(marker.value ? ll(marker.value) : m.getCenter(), { draggable: true, title: 'Project location — drag onto the building', icon: L.divIcon({ className: 'sb-pin', iconSize: [22, 22], iconAnchor: [11, 22] }) })
+    .on('dragend', (e) => { const q = (e.target as L.Marker).getLatLng(); marker.value = { lat: q.lat, lng: q.lng } }).addTo(m)
+  await setBase(GOOGLE_MAPS_KEY ? 'satellite' : 'street')
+  if (all.length) m.fitBounds(L.latLngBounds(all.map(ll)).pad(0.3), { maxZoom: 20, animate: false })
   query.value = p.address ?? ''
   render()
   ready = true
-  if (s.placed) void runYield()
+  window.addEventListener('keydown', onKey)
+  document.addEventListener('fullscreenchange', onFs)
 })
-onBeforeUnmount(() => { if (timer) { clearTimeout(timer); void persist() } map.value?.remove() })
+onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); document.removeEventListener('fullscreenchange', onFs); if (timer) { clearTimeout(timer); void persist() } try { map.value?.stop(); map.value?.off(); map.value?.remove() } catch { /* map already gone */ } })
 
-const sourceLabel = computed(() => ({ osm: 'OpenStreetMap', google_solar: 'Google Solar API + OpenStreetMap', drawn: 'Drawn on the map' })[s.roofSource])
-const fmtM2 = (v: number) => `${Math.round(v).toLocaleString('en-IN')} m²`
+// ── Panel helpers ────────────────────────────────────────────────────────────
+const sel = computed(() => site.selected)
+const selSection = computed(() => (sel.value?.type === 'section' ? site.section(sel.value.id) : undefined))
+const selSectionR = computed(() => R.value.sections.find((s) => s.id === selSection.value?.id))
+const selObs = computed(() => (sel.value?.type === 'obstruction' ? site.layout.obstructions.find((o) => o.id === sel.value!.id) : undefined))
+const selPanel = computed(() => (sel.value?.type === 'panel' ? R.value.modules.find((m) => m.id === sel.value!.id) : undefined))
+const upd = (patch: Record<string, unknown>) => selSection.value && site.updateSection(selSection.value.id, patch)
+const num = (e: Event) => Number((e.target as HTMLInputElement).value)
+const T = computed(() => R.value.totals)
+const A = computed(() => (site.analysis && !site.analysisStale ? site.analysis : null))
+const maxMonth = computed(() => Math.max(1, ...(A.value?.monthlyKWh ?? [1])))
+const MONTHS = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D']
+const srcLabel: Record<RoofSource, string> = { osm: 'OpenStreetMap', google_solar: 'Google Solar API box', google_mask: 'Google building mask', drawn: 'Drawn' }
 </script>
 
 <template>
-  <div class="sb-site">
+  <div ref="root" class="sb-site">
     <div v-if="state === 'missing'" class="sb-page"><main class="sb-main sb-narrow"><p class="sb-alert sb-alert-danger">Project not found. <RouterLink to="/">Back to projects</RouterLink></p></main></div>
     <template v-else-if="state === 'ready' && project">
       <header class="sb-site-bar">
         <RouterLink to="/" class="sb-projectbar-home" aria-label="Back to projects"><img src="/brand/solbid-logo.png" alt="SOLBID" width="820" height="221" /></RouterLink>
-        <div class="sb-site-title"><span class="sb-eyebrow">Solar Designer · Site</span><RouterLink :to="`/projects/${project.id}`" class="sb-projectbar-name">{{ project.name }}</RouterLink></div>
+        <div class="sb-site-title"><span class="sb-eyebrow">Solar Designer · Site · v{{ project.revision ?? 1 }}</span><RouterLink :to="`/projects/${project.id}`" class="sb-projectbar-name">{{ project.name }}</RouterLink></div>
         <form class="sb-site-search" role="search" @submit.prevent="search">
-          <input v-model="query" type="search" placeholder="Search address" aria-label="Search address" :disabled="!FEATURES.geocode" />
-          <button type="submit" class="sb-btn" :disabled="!FEATURES.geocode || busy === 'search'">{{ busy === 'search' ? 'Searching…' : 'Search' }}</button>
+          <input v-model="query" type="search" placeholder="Address, PIN code or coordinates" aria-label="Search address, PIN code or coordinates" autocomplete="off" data-in="search" />
+          <button type="submit" class="sb-btn" :disabled="busy === 'search'">{{ busy === 'search' ? 'Searching…' : 'Search' }}</button>
+          <button type="button" class="sb-btn sb-btn-ghost" :disabled="busy === 'gps'" title="Use my current location (asks permission)" @click="gps">{{ busy === 'gps' ? 'Locating…' : 'GPS' }}</button>
+          <ul v-if="suggestions.length" class="sb-site-sugg" role="listbox"><li v-for="s in suggestions" :key="s.id"><button type="button" @click="pick(s)">{{ s.text }}</button></li><li class="sb-site-powered">Powered by Google</li></ul>
         </form>
-        <span class="sb-projectbar-state" :data-state="saved">{{ saved === 'saving' ? 'Saving…' : saved === 'error' ? 'Not saved' : 'Saved' }}</span>
-        <button type="button" class="sb-projectbar-toggle" :aria-pressed="panelOpen" @click="panelOpen = !panelOpen">Analysis</button>
+        <div class="sb-site-bar-right">
+          <div class="sb-seg" role="group" aria-label="Units"><button type="button" :aria-pressed="units === 'metric'" @click="site.layout.units = 'metric'">m</button><button type="button" :aria-pressed="units === 'imperial'" data-act="imperial" @click="site.layout.units = 'imperial'">ft</button></div>
+          <span class="sb-projectbar-state" :data-state="saved">{{ saved === 'saving' ? 'Saving…' : saved === 'error' ? 'Not saved' : 'Saved' }}</span>
+          <button type="button" class="sb-projectbar-toggle sb-only-narrow" :aria-pressed="showLeft" data-act="toggle-tools" @click="showLeft = !showLeft; showRight = false">Tools</button>
+          <button type="button" class="sb-projectbar-toggle sb-only-narrow" :aria-pressed="showRight" data-act="toggle-stats" @click="showRight = !showRight; showLeft = false">Results</button>
+        </div>
       </header>
 
       <div class="sb-site-body">
+        <!-- Left: roof sections, selection editor, drawing tools -->
+        <aside v-show="showLeft" class="sb-site-left" aria-label="Design tools" data-tools>
+          <div class="sb-site-tools-grid" role="toolbar" aria-label="Drawing tools">
+            <div class="sb-seg" role="group" aria-label="Shape"><button type="button" :aria-pressed="shape === 'polygon'" @click="shape = 'polygon'">Polygon</button><button type="button" :aria-pressed="shape === 'rect'" data-act="rect" @click="shape = 'rect'">Rectangle</button></div>
+            <button type="button" class="sb-tool" :aria-pressed="mode === 'measure'" data-act="measure" @click="mode === 'measure' ? cancel() : start('measure')">Measure</button>
+            <button type="button" class="sb-tool" :aria-pressed="mode === 'edit'" data-act="edit" :disabled="!sel || sel.type === 'panel'" @click="mode = mode === 'edit' ? 'idle' : 'edit'">Edit corners</button>
+            <button type="button" class="sb-tool" :aria-pressed="mode === 'add-panel'" data-act="add-panel" :disabled="!site.layout.sections.length" @click="mode === 'add-panel' ? cancel() : start('add-panel')">Add panel</button>
+            <button type="button" class="sb-tool" data-act="undo" :disabled="!site.canUndo" title="Undo (Ctrl+Z)" @click="site.undo()">Undo</button>
+            <button type="button" class="sb-tool" data-act="redo" :disabled="!site.canRedo" title="Redo (Ctrl+Y)" @click="site.redo()">Redo</button>
+            <button type="button" class="sb-tool" data-act="delete" :disabled="!sel" @click="site.deleteSelected()">Delete</button>
+            <button type="button" class="sb-tool" data-act="reset" :disabled="!site.layout.sections.length && !site.layout.obstructions.length" @click="resetAll">Reset</button>
+          </div>
+
+          <h3>Roof sections</h3>
+          <p v-if="!site.layout.sections.length" class="sb-site-meta">None yet. Detect the roof or draw one. Large sites can have several buildings or sheds; add each as a section.</p>
+          <ul class="sb-site-list">
+            <li v-for="s in R.sections" :key="s.id"><button type="button" :aria-pressed="sel?.id === s.id" :data-section="site.section(s.id)?.name" @click="site.selected = { type: 'section', id: s.id }">
+              <strong>{{ site.section(s.id)?.name }}</strong><span>{{ fmtArea(s.grossAreaM2, units) }} · {{ s.panelCount }} modules</span></button></li>
+          </ul>
+          <h3 v-if="site.layout.obstructions.length">Obstructions</h3>
+          <ul class="sb-site-list">
+            <li v-for="o in site.layout.obstructions" :key="o.id"><button type="button" :aria-pressed="sel?.id === o.id" @click="site.selected = { type: 'obstruction', id: o.id }"><strong>{{ OBSTRUCTIONS[o.kind].label }}</strong><span>clearance {{ fmtLen(o.clearanceM, units) }}</span></button></li>
+          </ul>
+
+          <!-- Selected section -->
+          <div v-if="selSection" class="sb-site-form" data-form="section">
+            <h3>{{ selSection.name }}</h3>
+            <p class="sb-site-meta">Outline: {{ srcLabel[selSection.source] }}{{ selSection.confirmed ? ' · confirmed' : '' }}<template v-if="selSectionR"> · plan {{ fmtArea(selSectionR.grossAreaM2, units) }}<template v-if="selSectionR.slopeAreaM2 !== selSectionR.grossAreaM2"> · slope {{ fmtArea(selSectionR.slopeAreaM2, units) }}</template></template></p>
+            <label>Name<input :value="selSection.name" data-in="name" @change="upd({ name: ($event.target as HTMLInputElement).value })" /></label>
+            <label>Roof type<select :value="selSection.kind" data-in="kind" @change="upd({ kind: ($event.target as HTMLSelectElement).value as SectionKind })"><option v-for="(k, key) in SECTION_KINDS" :key="key" :value="key">{{ k.label }}</option></select></label>
+            <label>Height (m)<input type="number" min="0" step="0.5" :value="selSection.heightM" data-in="height" @change="upd({ heightM: num($event), heightSource: 'manual' })" /></label>
+            <p v-if="selSection.heightSource === 'google_dsm'" class="sb-site-meta">Height from Google’s surface model — correct it if a survey says otherwise.</p>
+            <template v-if="selSection.kind === 'shed' || selSection.kind === 'pitched'">
+              <label>Roof pitch (°)<input type="number" min="0" max="60" step="1" :value="selSection.pitchDeg" data-in="pitch" @change="upd({ pitchDeg: num($event) })" /></label>
+              <label>Slope faces (° from north)<input type="number" min="0" max="359" step="1" :value="selSection.facingDeg" data-in="facing" @change="upd({ facingDeg: num($event) })" /></label>
+            </template>
+            <label>Mounting<select :value="selSection.mount" data-in="mount" @change="upd({ mount: ($event.target as HTMLSelectElement).value, rowBearingDeg: undefined })"><option v-for="(m, key) in MOUNT_MODES" :key="key" :value="key">{{ m }}</option></select></label>
+            <label v-if="selSection.mount !== 'flush'">Module tilt (°)<input type="number" min="0" max="45" step="1" :value="selSection.tiltDeg" data-in="tilt" @change="upd({ tiltDeg: num($event) })" /></label>
+            <label>Edge setback (m)<input type="number" min="0" step="0.1" :value="selSection.setbackM" data-in="setback" @change="upd({ setbackM: num($event) })" /></label>
+            <label class="sb-check"><input type="checkbox" :checked="selSection.rowBearingDeg == null" @change="upd({ rowBearingDeg: ($event.target as HTMLInputElement).checked ? undefined : Math.round(selSectionR?.rowBearingDeg ?? 90) })" /> Row direction automatic<template v-if="selSectionR"> ({{ selSectionR.rowBearingDeg.toFixed(0) }}°)</template></label>
+            <label v-if="selSection.rowBearingDeg != null">Rows run at (° from north)<input type="number" min="0" max="179" step="1" :value="selSection.rowBearingDeg" @change="upd({ rowBearingDeg: num($event) })" /></label>
+          </div>
+          <div v-else-if="selObs" class="sb-site-form" data-form="obstruction">
+            <h3>{{ OBSTRUCTIONS[selObs.kind].label }}</h3>
+            <label>Type<select :value="selObs.kind" @change="site.edit(() => { selObs!.kind = ($event.target as HTMLSelectElement).value as ObstructionKind })"><option v-for="(o, key) in OBSTRUCTIONS" :key="key" :value="key">{{ o.label }}</option></select></label>
+            <label>Clearance around it (m)<input type="number" min="0" step="0.1" :value="selObs.clearanceM" data-in="clearance" @change="site.edit(() => { selObs!.clearanceM = num($event) })" /></label>
+            <label>Height (m)<input type="number" min="0" step="0.1" :value="selObs.heightM ?? ''" placeholder="not set" @change="site.edit(() => { selObs!.heightM = ($event.target as HTMLInputElement).value === '' ? undefined : num($event) })" /></label>
+            <p class="sb-site-meta">{{ OBSTRUCTIONS[selObs.kind].casts ? 'Shown as a shading block in 3D at this height.' : 'Excluded from the usable area; no shading modelled.' }}</p>
+          </div>
+          <div v-else-if="selPanel" class="sb-site-form" data-form="panel">
+            <h3>Module</h3>
+            <p class="sb-site-meta" data-panel-state>{{ selPanel.custom ? (selPanel.valid ? 'Manually placed' : 'Does not fit here: outside the usable area or overlapping. Not counted.') : 'Placed automatically' }}</p>
+            <div class="sb-nudge">
+              <button type="button" aria-label="Move north" @click="site.transformPanel(selPanel!.id, { dy: 0.25 })">↑</button>
+              <button type="button" aria-label="Move west" @click="site.transformPanel(selPanel!.id, { dx: -0.25 })">←</button>
+              <button type="button" aria-label="Rotate 90 degrees" data-act="rotate" @click="site.transformPanel(selPanel!.id, { rotate: true })">⟳</button>
+              <button type="button" aria-label="Move east" data-act="east" @click="site.transformPanel(selPanel!.id, { dx: 0.25 })">→</button>
+              <button type="button" aria-label="Move south" @click="site.transformPanel(selPanel!.id, { dy: -0.25 })">↓</button>
+            </div>
+            <p class="sb-site-meta">Moves are 25 cm. Delete removes this module.</p>
+          </div>
+        </aside>
+
+        <!-- Centre: map -->
         <div class="sb-site-map">
-          <div ref="mapEl" class="sb-site-leaflet" :class="{ 'is-drawing': mode === 'roof' || mode === 'obstacle' }" data-site-map></div>
-          <div class="sb-site-tools" role="toolbar" aria-label="Roof tools">
-            <template v-if="mode === 'roof' || mode === 'obstacle'">
-              <span class="sb-site-chip">{{ mode === 'roof' ? 'Drawing roof' : 'Drawing obstacle' }} · {{ draft.length }} points</span>
-              <button type="button" class="sb-btn sb-btn-primary" data-act="finish" @click="finishDraw">Finish</button>
-              <button type="button" class="sb-btn" :disabled="!draft.length" @click="undoPoint">Undo point</button>
-              <button type="button" class="sb-btn sb-btn-ghost" @click="cancelDraw">Cancel</button>
-            </template>
-            <template v-else>
-              <button type="button" class="sb-btn sb-btn-primary" data-act="detect" :disabled="busy === 'detect'" @click="detect">{{ busy === 'detect' ? 'Detecting…' : 'Detect roof' }}</button>
-              <button type="button" class="sb-btn" data-act="draw" @click="startDraw('roof')">Draw roof</button>
-              <button type="button" class="sb-btn" data-act="edit" :aria-pressed="mode === 'edit'" :disabled="s.roof.length < 3" @click="toggleEdit">{{ mode === 'edit' ? 'Done editing' : 'Edit boundary' }}</button>
-              <button type="button" class="sb-btn" data-act="obstacle" :disabled="s.roof.length < 3" @click="startDraw('obstacle')">Add obstacle</button>
-              <button v-if="GOOGLE_MAPS_KEY" type="button" class="sb-btn sb-btn-ghost" @click="useBase(baseMap === 'satellite' ? 'street' : 'satellite')">{{ baseMap === 'satellite' ? 'Street map' : 'Satellite' }}</button>
-            </template>
+          <div ref="mapEl" class="sb-site-leaflet" :class="{ 'is-drawing': mode !== 'idle' && mode !== 'edit' }" data-site-map></div>
+          <div class="sb-site-maptools">
+            <div class="sb-seg" role="group" aria-label="Map view">
+              <button type="button" :aria-pressed="baseView === 'street'" @click="setBase('street')">OpenStreetMap</button>
+              <button type="button" :aria-pressed="baseView === 'google'" :disabled="!GOOGLE_MAPS_KEY" @click="setBase('google')">Google map</button>
+              <button type="button" :aria-pressed="baseView === 'satellite'" :disabled="!GOOGLE_MAPS_KEY" @click="setBase('satellite')">Satellite</button>
+              <button type="button" :aria-pressed="baseView === 'hybrid'" :disabled="!GOOGLE_MAPS_KEY" @click="setBase('hybrid')">Hybrid</button>
+            </div>
+            <button type="button" class="sb-btn sb-btn-ghost" title="Full screen" aria-label="Full screen" @click="fullscreen">⤢</button>
+            <button type="button" class="sb-btn sb-btn-ghost" :disabled="!marker" data-act="save-location" title="Save the pin as the project location" @click="saveLocation">Set project location</button>
+          </div>
+          <div v-if="mode === 'roof' || mode === 'obstacle' || mode === 'measure'" class="sb-site-chip-row">
+            <span class="sb-site-chip" data-chip>{{ mode === 'measure' ? `Measuring · ${fmtLen(measureM, units)}` : `${mode === 'roof' ? 'Drawing roof' : 'Drawing ' + OBSTRUCTIONS[obstacleKind].label.toLowerCase()} · ${draft.length} points` }}</span>
+            <button v-if="mode !== 'measure' && shape === 'polygon'" type="button" class="sb-btn sb-btn-primary" data-act="finish" @click="finish">Finish</button>
+            <button type="button" class="sb-btn" :disabled="!draft.length" @click="draft = draft.slice(0, -1)">Undo point</button>
+            <button type="button" class="sb-btn sb-btn-ghost" @click="cancel">{{ mode === 'measure' ? 'Done' : 'Cancel' }}</button>
+          </div>
+          <div v-if="site.candidate" class="sb-site-confirm" role="dialog" aria-label="Confirm the building" data-candidate>
+            <strong>Is this the customer’s building?</strong>
+            <p>{{ site.candidate.note }}</p>
+            <div class="sb-row"><button type="button" class="sb-btn sb-btn-primary" data-act="confirm" @click="confirmCandidate">Yes, use this roof</button><button type="button" class="sb-btn" data-act="reject" @click="rejectCandidate">Not this building</button></div>
           </div>
           <p v-if="notice" class="sb-site-notice" :data-kind="notice.kind" role="status" data-site-notice>{{ notice.text }}</p>
-          <p v-if="!GOOGLE_MAPS_KEY" class="sb-site-basemap-note">Street map (OpenStreetMap). Satellite imagery appears when a Google Maps key is configured.</p>
+          <p v-if="!GOOGLE_MAPS_KEY" class="sb-site-basemap-note">OpenStreetMap street map. Satellite, hybrid and Google map views appear when a Google Maps API key is configured.</p>
         </div>
 
-        <aside v-show="panelOpen" class="sb-site-panel" aria-label="Rooftop analysis">
-          <h2>Rooftop analysis</h2>
+        <!-- Right: solar potential dashboard -->
+        <aside v-show="showRight" class="sb-site-panel" aria-label="Solar potential" data-results>
+          <h2>Solar potential</h2>
           <dl class="sb-site-stats">
-            <div><dt>Roof area</dt><dd data-site="roof">{{ roofArea ? fmtM2(roofArea) : '—' }}</dd></div>
-            <div><dt>Usable area</dt><dd data-site="usable">{{ roofArea ? fmtM2(usableArea) : '—' }}</dd></div>
-            <div><dt>Panel count</dt><dd data-site="count">{{ s.placed && roofArea ? modules.length.toLocaleString('en-IN') : '—' }}</dd></div>
-            <div><dt>System capacity</dt><dd data-site="kwp">{{ s.placed && modules.length ? fmtKWp(dcKWp) : '—' }}</dd></div>
-            <div class="sb-site-wide"><dt>Annual generation</dt><dd data-site="annual">
-              <template v-if="yieldBusy">Calculating…</template>
-              <template v-else-if="yieldEst && modules.length">{{ yieldEst.source === 'pvgis' ? '' : 'up to ' }}{{ fmtKWh(yieldEst.annualKWh) }}
-                <small v-if="yieldEst.source === 'pvgis'">estimate · {{ yieldEst.specificYield }} kWh/kWp · PVGIS weather data, before shading</small>
-                <small v-else>clear-sky upper limit (no clouds or monsoon) · {{ yieldEst.specificYield }} kWh/kWp · enable PVGIS for a realistic estimate</small></template>
+            <div><dt>Total roof area <i class="sb-src">drawn</i></dt><dd data-site="roof">{{ T.grossAreaM2 ? fmtArea(T.grossAreaM2, units) : '—' }}</dd></div>
+            <div><dt>Excluded <i class="sb-src">computed</i></dt><dd data-site="excluded">{{ T.grossAreaM2 ? fmtArea(T.excludedAreaM2, units) : '—' }}</dd></div>
+            <div><dt>Usable area <i class="sb-src">computed</i></dt><dd data-site="usable">{{ T.grossAreaM2 ? fmtArea(T.usableAreaM2, units) : '—' }}</dd></div>
+            <div><dt>Modules</dt><dd data-site="count">{{ site.layout.placed || site.layout.custom.length ? T.panelCount.toLocaleString('en-IN') : '—' }}</dd></div>
+            <div><dt>Module wattage <i class="sb-src">{{ site.layout.module.illustrative ? 'illustrative' : 'library' }}</i></dt><dd data-site="wp">{{ site.layout.module.wp }} Wp</dd></div>
+            <div><dt>DC capacity</dt><dd data-site="kwp">{{ T.panelCount ? fmtKWp(T.dcKWp) : '—' }}</dd></div>
+            <div class="sb-site-wide"><dt>Annual generation <i class="sb-src">{{ A ? (A.source === 'pvgis' ? 'simulated · PVGIS' : 'simulated · clear-sky') : 'not run' }}</i></dt><dd data-site="annual">
+              <template v-if="site.analysing">Calculating…</template>
+              <template v-else-if="A">{{ A.source === 'pvgis' ? '' : 'up to ' }}{{ fmtKWh(A.annualKWh) }}
+                <small>{{ A.source === 'pvgis' ? `PVGIS weather data, ${A.deratePct}% system derate, before shading` : 'clear-sky upper limit (no clouds or monsoon), before shading — enable PVGIS for a realistic estimate' }}</small></template>
+              <template v-else-if="T.panelCount"><button type="button" class="sb-link" data-act="analyse-inline" @click="analyse">{{ site.analysisStale && site.analysis ? 'Out of date — run analysis' : 'Run analysis' }}</button></template>
               <template v-else>—</template>
             </dd></div>
+            <div><dt>Specific yield</dt><dd data-site="specific">{{ A ? `${A.specificYield} kWh/kWp` : '—' }}</dd></div>
+            <div><dt>Solar exposure</dt><dd data-site="exposure">{{ A ? `${A.exposureKWhM2} kWh/m²` : '—' }}</dd></div>
+            <div class="sb-site-wide"><dt>Shading impact</dt><dd class="sb-site-small">Not validated in 2D. Run the shading analysis in the 3D view.</dd></div>
           </dl>
-          <p class="sb-site-meta" v-if="s.roof.length >= 3">Outline: {{ sourceLabel }} · rows run at {{ rowBearing.toFixed(0) }}° · row gap {{ rowGap.toFixed(2) }} m</p>
-          <div v-if="solarRef" class="sb-site-ref" data-site="google">
-            <strong>Google Solar API reference</strong>
-            <span>Imagery {{ solarRef.quality.toLowerCase() }}{{ solarRef.imageryDate ? `, ${solarRef.imageryDate}` : '' }} · {{ solarRef.segments }} roof segments<template v-if="solarRef.roofAreaM2"> · roof {{ fmtM2(solarRef.roofAreaM2) }}</template><template v-if="solarRef.maxPanels"> · up to {{ solarRef.maxPanels }} panels of {{ solarRef.panelCapacityW }} W</template></span>
+          <div v-if="A?.monthlyKWh?.length" class="sb-months" role="img" :aria-label="`Monthly generation, ${A.source === 'pvgis' ? 'PVGIS' : 'clear-sky upper limit'}`" data-site="monthly">
+            <div v-for="(v, i) in A.monthlyKWh" :key="i" class="sb-month" :title="fmtKWh(v)"><span :style="{ height: `${(v / maxMonth) * 100}%` }"></span><em>{{ MONTHS[i] }}</em></div>
           </div>
 
-          <div class="sb-site-actions">
-            <button type="button" class="sb-btn" data-act="edit2" :disabled="s.roof.length < 3" @click="toggleEdit">{{ mode === 'edit' ? 'Done editing' : 'Edit boundary' }}</button>
-            <button type="button" class="sb-btn sb-btn-primary" data-act="place" :disabled="s.roof.length < 3" @click="autoPlace">Auto place panels</button>
-            <button type="button" class="sb-btn sb-btn-primary" data-act="open3d" :disabled="!modules.length" @click="open3d">Open 3D design</button>
+          <div v-if="site.layout.google" class="sb-site-ref" data-site="google">
+            <strong>Google Solar API <i class="sb-src">API-derived</i></strong>
+            <span>Imagery {{ site.layout.google.quality.toLowerCase() }}{{ site.layout.google.imageryDate ? `, ${site.layout.google.imageryDate}` : '' }} · {{ site.layout.google.segments }} roof planes<template v-if="site.layout.google.roofAreaM2"> · roof {{ fmtArea(site.layout.google.roofAreaM2, units) }}</template></span>
+            <span v-if="site.layout.google.maxPanels">Google’s layout: up to {{ site.layout.google.maxPanels }} panels of {{ site.layout.google.panelCapacityW }} W<template v-if="site.layout.google.bestConfigKWh"> · {{ fmtKWh(site.layout.google.bestConfigKWh) }}/yr DC, before losses</template></span>
+            <span v-if="site.layout.google.maxSunshineHoursPerYear">Up to {{ Math.round(site.layout.google.maxSunshineHoursPerYear) }} sunshine hours a year</span>
           </div>
 
           <details class="sb-site-settings" open>
-            <summary>Layout settings</summary>
-            <label>Edge setback (m)<input v-model.number="s.setbackM" type="number" min="0" step="0.1" data-in="setback" /></label>
-            <label>{{ shed ? 'Roof pitch (°)' : 'Module tilt (°)' }}<input v-model.number="s.tiltDeg" type="number" min="0" max="60" step="1" data-in="tilt" /></label>
-            <label class="sb-check"><input v-model="s.module.portrait" type="checkbox" /> Portrait (long side up the tilt)</label>
-            <label class="sb-check"><input v-model="s.rowBearingAuto" type="checkbox" /> Rows along the roof’s long side ({{ autoBearing.toFixed(0) }}°)</label>
-            <label v-if="!s.rowBearingAuto">Row direction (° from north)<input v-model.number="s.rowBearingDeg" type="number" min="0" max="180" step="1" /></label>
-            <label class="sb-check"><input v-model="s.rowGapAuto" type="checkbox" /> Row gap from winter-solstice shading ({{ autoRowGap.toFixed(2) }} m)</label>
-            <label v-if="!s.rowGapAuto">Row gap (m)<input v-model.number="s.rowGapM" type="number" min="0" step="0.05" /></label>
-            <label>Building height for 3D (m)<input v-model.number="s.heightM" type="number" min="0" step="0.5" /></label>
-            <button v-if="s.obstacles.length" type="button" class="sb-link" @click="removeObstacles">Remove {{ s.obstacles.length }} obstacle{{ s.obstacles.length > 1 ? 's' : '' }}</button>
+            <summary>Module</summary>
+            <label>From library<select v-model="moduleId" data-in="module"><option value="" disabled>{{ site.layout.module.name }}</option><option v-for="m in modules" :key="m.id" :value="m.id">{{ m.manufacturer }} · {{ m.model }} · {{ m.wp }} Wp{{ m.illustrative || !m.verified ? ' (illustrative)' : '' }}</option></select></label>
+            <p v-if="site.layout.module.illustrative" class="sb-site-meta sb-warn">Illustrative module: add the chosen module from its datasheet in the <RouterLink to="/equipment">equipment library</RouterLink> before quoting.</p>
+            <label class="sb-check"><input v-model="site.layout.portrait" type="checkbox" data-in="portrait" /> Portrait (long side up the tilt)</label>
           </details>
           <details class="sb-site-settings">
-            <summary>Module ({{ s.module.wp }} Wp)</summary>
-            <p class="sb-site-meta">Defaults are a typical 144 half-cell module. Enter the values from your module datasheet.</p>
-            <label>Rating (Wp)<input v-model.number="s.module.wp" type="number" min="50" step="5" data-in="wp" /></label>
-            <label>Length (m)<input v-model.number="s.module.lengthM" type="number" min="0.5" step="0.001" /></label>
-            <label>Width (m)<input v-model.number="s.module.widthM" type="number" min="0.3" step="0.001" /></label>
+            <summary>Spacing and losses</summary>
+            <label class="sb-check"><input v-model="site.layout.rowGapAuto" type="checkbox" /> Row gap from winter-solstice shading</label>
+            <label v-if="!site.layout.rowGapAuto">Row gap (m)<input v-model.number="site.layout.rowGapM" type="number" min="0" step="0.05" /></label>
+            <label>Maintenance corridor every (rows)<input v-model.number="site.layout.corridorEvery" type="number" min="0" step="1" data-in="corridor-every" /></label>
+            <label>Corridor width (m)<input v-model.number="site.layout.corridorM" type="number" min="0" step="0.1" /></label>
+            <label>System derate (%)<input v-model.number="site.layout.deratePct" type="number" min="50" max="100" step="1" /></label>
           </details>
-          <p class="sb-site-meta">{{ SITE_TYPES[siteType] }} · generation is an estimate before shading; open the 3D design to add shading from nearby buildings.</p>
+
+          <div v-if="compare" class="sb-compare" data-compare>
+            <h3>Compare layouts</h3>
+            <table><thead><tr><th>Layout</th><th>Modules</th><th>kWp</th><th>Space used</th><th></th></tr></thead>
+              <tbody><tr v-for="o in compare" :key="o.label"><td>{{ o.label }}</td><td>{{ o.panelCount }}</td><td>{{ o.dcKWp.toFixed(1) }}</td><td>{{ o.usedPct }}%</td><td><button type="button" class="sb-link" @click="site.applyOption(o); compare = null">Use</button></td></tr></tbody></table>
+            <p class="sb-site-meta">Run the analysis after choosing to see generation. East–west layouts fit more capacity but yield less per kWp.</p>
+          </div>
+
+          <div v-if="notes3d.length" class="sb-site-meta"><strong>3D model notes</strong><ul><li v-for="n in notes3d" :key="n">{{ n }}</li></ul></div>
+
+          <details class="sb-site-settings">
+            <summary>Versions and export</summary>
+            <div class="sb-site-actions">
+              <button type="button" class="sb-btn" data-act="version" @click="saveVersion">Save as new version</button>
+              <button type="button" class="sb-btn" data-act="duplicate" @click="duplicate">Duplicate project</button>
+              <button type="button" class="sb-btn" data-act="json" @click="exportJson">Download design data (JSON)</button>
+              <RouterLink class="sb-btn" :to="`/projects/${project.id}/report`" data-act="report">Feasibility report (PDF)</RouterLink>
+            </div>
+          </details>
         </aside>
       </div>
+
+      <!-- Bottom: workflow -->
+      <footer class="sb-site-flow" role="toolbar" aria-label="Design workflow">
+        <button type="button" class="sb-btn sb-btn-primary" data-act="detect" :disabled="busy === 'detect'" @click="detect">{{ busy === 'detect' ? 'Detecting…' : 'Detect roof' }}</button>
+        <button type="button" class="sb-btn" data-act="draw" :aria-pressed="mode === 'roof'" @click="start('roof')">Draw roof</button>
+        <span class="sb-flow-split"><select v-model="obstacleKind" aria-label="Obstruction type" data-in="obstacle-kind"><option v-for="(o, key) in OBSTRUCTIONS" :key="key" :value="key">{{ o.label }}</option></select>
+          <button type="button" class="sb-btn" data-act="obstacle" :disabled="!site.layout.sections.length" @click="start('obstacle')">Add obstruction</button></span>
+        <button type="button" class="sb-btn" data-act="place" :disabled="!site.layout.sections.length" @click="autoPlace">Auto place panels</button>
+        <button type="button" class="sb-btn" data-act="optimise" :disabled="!site.layout.sections.length" @click="optimise">Optimise layout</button>
+        <button type="button" class="sb-btn" data-act="open3d" :disabled="!site.layout.sections.length" @click="open3d">Open 3D view</button>
+        <button type="button" class="sb-btn" data-act="analyse" :disabled="!T.panelCount || site.analysing" @click="analyse">{{ site.analysing ? 'Analysing…' : 'Run analysis' }}</button>
+        <button type="button" class="sb-btn sb-btn-primary" data-act="save" @click="saveNow">Save project</button>
+      </footer>
     </template>
   </div>
 </template>
