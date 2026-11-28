@@ -6,6 +6,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import DesignerApp from '../designer/DesignerApp.vue'
+import DesignSummaryPanel from '../solbid/DesignSummaryPanel.vue'
 import { applyConfig, serializeConfig, useSceneStore } from '../stores/scene'
 import { useProjectsStore } from '../stores/projects'
 import type { Project } from '../solbid/types'
@@ -16,6 +17,8 @@ const projects = useProjectsStore()
 const project = ref<Project | undefined>()
 const state = ref<'loading' | 'ready' | 'missing'>(props.id ? 'loading' : 'ready')
 const saved = ref<'saved' | 'saving' | 'error'>('saved')
+// Summary panel open by default on wide screens, closed on phones (toggle in the project bar).
+const summaryOpen = ref(typeof window !== 'undefined' && window.innerWidth > 900)
 let timer: ReturnType<typeof setTimeout> | undefined
 let stop: (() => void) | undefined
 
@@ -67,7 +70,9 @@ onBeforeUnmount(() => { stop?.(); if (timer) { clearTimeout(timer); void persist
           <span class="sb-projectbar-state" :data-state="saved">{{ saved === 'saving' ? 'Saving…' : saved === 'error' ? 'Not saved' : 'Saved' }}</span>
         </template>
         <span v-else class="sb-projectbar-name">Free design — <RouterLink to="/projects/new">save as a project</RouterLink></span>
+        <button type="button" class="sb-projectbar-toggle" :aria-pressed="summaryOpen" @click="summaryOpen = !summaryOpen">Summary</button>
       </div>
+      <DesignSummaryPanel :project="project" :open="summaryOpen" @close="summaryOpen = false" />
       <DesignerApp />
     </template>
   </div>

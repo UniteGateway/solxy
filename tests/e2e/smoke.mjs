@@ -37,6 +37,7 @@ async function run(label, ctxOpts) {
     await f.getByLabel('Latitude').fill('17.5287')
     await f.getByLabel('Longitude').fill('78.2650')
     await f.getByLabel('Target capacity (kWp)').fill('100')
+    await f.getByLabel('Monthly units (kWh)').fill('3000')
     await shot('project-form')
     await f.getByRole('button', { name: 'Save and open designer' }).click()
     await page.waitForURL(/#\/projects\/[^/]+\/design$/)
@@ -50,9 +51,17 @@ async function run(label, ctxOpts) {
 
     // Run the existing yield analysis (offline model in the production build) and check it is recorded on the project.
     if (label === 'desktop') {
-      const btn = page.getByRole('button', { name: /Compute power yield|Compute \(stale\)/ }).last()
-      if (!(await btn.isVisible())) await page.getByText('Analysis', { exact: true }).first().click()
-      await btn.click()
+      // Design summary panel (reference layout): DC size is live before any calculation.
+      const sum = page.locator('[data-summary]')
+      await sum.waitFor()
+      check(/kWp/.test(await sum.locator('[data-sum="dc"]').innerText()), 'summary shows live DC size')
+      check((await sum.locator('[data-sum="annual"]').innerText()) === '—', 'no generation shown before calculating')
+      await sum.getByRole('button', { name: 'Calculate generation' }).click()
+      await sum.locator('[data-sum="status"]').getByText('Up to date').waitFor({ timeout: 60000 })
+      check(/Wh/.test(await sum.locator('[data-sum="annual"]').innerText()), 'annual generation filled after calculating')
+      check(/kWh\/kWp/.test(await sum.locator('[data-sum="specific"]').innerText()), 'specific yield filled')
+      check(/%$/.test(await sum.locator('[data-sum="offset"]').innerText()), 'energy offset from the project consumption')
+      await shot('designer-summary')
       await page.waitForFunction(() => JSON.parse(localStorage.getItem('solbid.designer.v1') ?? '{}').projects?.[0]?.summary?.systemKWp > 0, null, { timeout: 60000 })
       // Settings → About keeps the MIT attribution.
       await page.getByRole('button', { name: 'Open settings' }).click()

@@ -67,7 +67,7 @@ const { house, garage, garagePanels, housePanels, neighbors } = storeToRefs(stor
 <template>
   <aside class="sidebar">
     <h1 class="brand sb-sidebar-brand"><img src="/brand/solbid-logo.png" alt="SOLBID" width="820" height="221" /></h1>
-    <p class="tagline">Solar Designer · 3D shading &amp; yield</p>
+    <p class="tagline">Solar Designer</p>
 
     <!-- 1. LOCATION -->
     <h2 class="collapsible step" :class="{ open: open.location }" @click="toggleSection('location')">

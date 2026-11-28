@@ -139,3 +139,29 @@
   .sb-projectbar { top: 64px; left: 12px; transform: none; max-width: calc(100vw - 84px); }
   .sb-projectbar-name { max-width: 40vw; }
 }
+
+/* Design summary panel (right side of the designer). */
+.sb-projectbar-toggle { border: 1px solid var(--border, #e4e8ee); background: transparent; color: var(--text); border-radius: 999px; padding: 4px 10px; font: 600 12px var(--sans); cursor: pointer; }
+.sb-projectbar-toggle[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.sb-summary { position: fixed; top: 64px; right: 16px; z-index: 55; width: 290px; max-height: calc(100dvh - 230px); overflow-y: auto;
+  background: var(--hud-bg, rgba(255,255,255,.94)); border: 1px solid var(--border, #e4e8ee); border-radius: 18px; box-shadow: var(--shadow-md); backdrop-filter: blur(10px);
+  padding: 10px 16px 14px; font-family: var(--sans); color: var(--text); }
+.sb-summary-head { display: flex; justify-content: space-between; align-items: center; position: sticky; top: -10px; background: inherit; padding: 4px 0; }
+.sb-summary-x { border: 0; background: none; font-size: 20px; line-height: 1; color: var(--muted); cursor: pointer; }
+.sb-summary section { border-top: 1px solid var(--border, #e4e8ee); padding-top: 8px; margin-top: 8px; }
+.sb-summary h3 { margin: 0 0 6px; font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
+.sb-summary dl { margin: 0; display: grid; gap: 4px; }
+.sb-summary dl > div { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; }
+.sb-summary dt { color: var(--muted); }
+.sb-summary dd { margin: 0; font-weight: 600; text-align: right; }
+.sb-summary dd.sb-pending { color: var(--muted); font-weight: 500; }
+.sb-summary-note { margin: 6px 0 0; font-size: 11.5px; color: var(--muted); line-height: 1.4; }
+.sb-summary-toggle { display: flex; justify-content: space-between; align-items: center; font-size: 13px; padding: 3px 0; }
+.sb-summary-toggle input { width: 18px; height: 18px; accent-color: var(--accent); }
+.sb-summary-btn { width: 100%; margin-top: 10px; }
+.sb-summary-status { margin: 6px 0 0; font-size: 12px; font-weight: 600; color: var(--muted); }
+.sb-summary-status[data-state="ok"] { color: #16a34a; }
+.sb-summary-status[data-state="error"] { color: #d92d20; }
+@media (max-width: 900px) {
+  .sb-summary { top: 116px; left: 12px; right: 12px; width: auto; max-height: calc(100dvh - 380px); }
+}
