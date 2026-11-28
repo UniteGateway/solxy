@@ -4,7 +4,7 @@
   "version": "0.1.4",
   "type": "module",
   "main": "electron/main.cjs",
-  "description": "3D solar panel planner — sun paths, rooftop shadows, per-slope arrays, and yield estimates for homes and apartments.",
+  "description": "3D solar panel planner \u2014 sun paths, rooftop shadows, per-slope arrays, and yield estimates for homes and apartments.",
   "license": "MIT",
   "scripts": {
     "dev": "vite",
@@ -19,7 +19,9 @@
     "electron:build": "npm run build && electron-builder --config electron/electron-builder.yml",
     "electron:build:linux": "npm run build && electron-builder --linux --config electron/electron-builder.yml",
     "electron:build:win": "npm run build && electron-builder --win --config electron/electron-builder.yml",
-    "electron:build:mac": "npm run build && electron-builder --mac --config electron/electron-builder.yml"
+    "electron:build:mac": "npm run build && electron-builder --mac --config electron/electron-builder.yml",
+    "test": "vitest run && tsc -p tsconfig.api.json",
+    "typecheck:api": "tsc -p tsconfig.api.json"
   },
   "dependencies": {
     "@capacitor/android": "^8.3.1",
@@ -29,18 +31,22 @@
     "pinia": "^2.2.4",
     "suncalc": "^1.9.0",
     "three": "^0.171.0",
-    "vue": "^3.5.13"
+    "vue": "^3.5.13",
+    "vue-router": "4.5.0"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.3.1",
     "@types/leaflet": "^1.9.12",
     "@types/three": "^0.171.0",
     "@vitejs/plugin-vue": "^5.2.1",
+    "@vue/test-utils": "2.4.6",
     "electron": "^33.2.0",
     "electron-builder": "^25.1.8",
+    "jsdom": "25.0.1",
     "sharp": "^0.34.5",
     "typescript": "^5.7.2",
     "vite": "^6.0.5",
+    "vitest": "2.1.8",
     "vue-tsc": "^2.1.10"
   }
 }

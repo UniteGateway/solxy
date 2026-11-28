@@ -3,7 +3,9 @@ import { createPinia } from 'pinia'
 import App from './App.vue'
 import { useSceneStore, loadConfig, attachAutosave } from './stores/scene'
 import { vNumeric } from './directives/numeric'
+import { router } from './router'
 import './style.css'
+import './solbid/solbid.css'
 
 declare global {
   interface Window {
@@ -19,6 +21,7 @@ const splash = window.__solixSplash
 const pinia = createPinia()
 const app = createApp(App)
 app.use(pinia)
+app.use(router)
 app.directive('numeric', vNumeric)
 
 const store = useSceneStore()

@@ -92,6 +92,13 @@ onBeforeUnmount(() => {
             <GraphicsFields />
           </section>
 
+          <section class="settings-section" data-about>
+            <h3>About</h3>
+            <p class="settings-about">SOLBID Solar Designer — part of the SOLBID solar bidding platform.<br />
+              3D engine based on <a href="https://github.com/whoobee/SolXY" target="_blank" rel="noopener">SolXY</a>,
+              © 2026 Mihai Hubalau, released under the MIT licence. Map data © OpenStreetMap contributors.</p>
+          </section>
+
           <section class="settings-section">
             <h3>Configuration</h3>
             <ConfigFields />
@@ -101,3 +108,8 @@ onBeforeUnmount(() => {
     </div>
   </Teleport>
 </template>
+
+<style scoped>
+.settings-about { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+.settings-about a { color: var(--accent); }
+</style>

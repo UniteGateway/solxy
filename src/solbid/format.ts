@@ -1,0 +1,5 @@
+const nf = (d = 0) => new Intl.NumberFormat('en-IN', { maximumFractionDigits: d })
+export const fmtKWp = (v?: number | null) => (v ? (v >= 1000 ? `${nf(2).format(v / 1000)} MWp` : `${nf(1).format(v)} kWp`) : '—')
+export const fmtKWh = (v?: number | null) => (v ? (v >= 1e6 ? `${nf(2).format(v / 1e6)} GWh` : v >= 1000 ? `${nf(1).format(v / 1000)} MWh` : `${nf(0).format(v)} kWh`) : '—')
+export const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+export const rupees = (paise?: number | null) => (paise == null ? '—' : `₹${nf(2).format(paise / 100)}`)

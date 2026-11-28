@@ -12,7 +12,7 @@ interface TourStep {
 
 const TOUR: TourStep[] = [
   {
-    title: 'Welcome to SolXY',
+    title: 'Welcome to SOLBID Solar Designer',
     body: 'A 3D solar-shadow &amp; panel-placement simulator. This tour walks through each group of controls. Use Next / Back or the dots to navigate — and you can keep clicking around the app while it runs.'
   },
   {
@@ -229,11 +229,11 @@ const balloonStyle = computed(() => {
       :data-placement="placement"
       :style="balloonStyle"
       role="dialog"
-      aria-label="SolXY tour"
+      aria-label="SOLBID Solar Designer tour"
     >
       <header class="tutorial-header">
         <span class="tutorial-brand">
-          <span class="n-sol">Sol</span><span class="n-xy">XY</span>
+          <span class="n-sol">SOLBID</span> <span class="n-xy">Designer</span>
         </span>
         <span class="tutorial-step-counter">{{ step + 1 }} / {{ TOTAL }}</span>
         <button class="tutorial-close" @click="emit('close')" aria-label="Close tour">
