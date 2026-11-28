@@ -12,6 +12,7 @@ defineProps<{ title?: string }>()
     <nav class="sb-nav" aria-label="Main">
       <RouterLink to="/" exact-active-class="active">Dashboard</RouterLink>
       <RouterLink to="/customers" active-class="active">Customers</RouterLink>
+      <RouterLink to="/equipment" active-class="active">Equipment</RouterLink>
       <RouterLink to="/designer" active-class="active">Designer</RouterLink>
     </nav>
     <RouterLink to="/projects/new" class="sb-btn sb-btn-primary sb-new">+ New project</RouterLink>

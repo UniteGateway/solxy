@@ -117,39 +117,92 @@ export function interRowGap(latDeg: number, tiltDeg: number, slopeLen: number, h
   return Math.round(((h / Math.tan(alt)) * Math.cos(az)) * 100) / 100
 }
 
+/** Outward offset (clearance around an obstruction). Same construction as insetPolygon, mirrored. */
+export function outsetPolygon(poly: Poly, d: number): Poly {
+  if (d <= 0) return poly.map((p) => ({ ...p }))
+  const p = ccw(poly), n = p.length
+  const lines = p.map((a, i) => {
+    const b = p[(i + 1) % n]
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1
+    const nx = (b.y - a.y) / len, ny = -(b.x - a.x) / len // outward normal for CCW polygons
+    return { a: { x: a.x + nx * d, y: a.y + ny * d }, b: { x: b.x + nx * d, y: b.y + ny * d } }
+  })
+  return p.map((_, i) => {
+    const l1 = lines[(i - 1 + n) % n], l2 = lines[i]
+    const d1 = { x: l1.b.x - l1.a.x, y: l1.b.y - l1.a.y }, d2 = { x: l2.b.x - l2.a.x, y: l2.b.y - l2.a.y }
+    const den = d1.x * d2.y - d1.y * d2.x
+    if (Math.abs(den) < 1e-9) return l2.a
+    const t = ((l2.a.x - l1.a.x) * d2.y - (l2.a.y - l1.a.y) * d2.x) / den
+    return { x: l1.a.x + d1.x * t, y: l1.a.y + d1.y * t }
+  })
+}
+
+/** Rectangle from three clicks: p1→p2 is one edge, p3 sets the width (perpendicular distance). */
+export function rectFrom3(p1: XY, p2: XY, p3: XY): Poly {
+  const ex = p2.x - p1.x, ey = p2.y - p1.y, len = Math.hypot(ex, ey) || 1
+  const nx = -ey / len, ny = ex / len
+  const w = (p3.x - p1.x) * nx + (p3.y - p1.y) * ny
+  return [p1, p2, { x: p2.x + nx * w, y: p2.y + ny * w }, { x: p1.x + nx * w, y: p1.y + ny * w }]
+}
+
+export const edgeLengths = (p: Poly) => p.map((a, i) => { const b = p[(i + 1) % p.length]; return Math.hypot(b.x - a.x, b.y - a.y) })
+
 export interface PlacementInput {
   usable: Poly                 // area available after setbacks
-  obstacles: Poly[]            // keep-out areas (tanks, stair rooms, skylights)
+  obstacles: Poly[]            // keep-out areas (tanks, stair rooms, skylights), already including their clearance
   moduleLength: number         // m (long side)
   moduleWidth: number          // m (short side)
   portrait: boolean            // long side up the tilt
   tiltDeg: number              // module tilt from horizontal (flush mount: roof pitch)
   rowAngle: number             // direction rows run along, radians from +x (east), CCW
-  rowGap: number               // clear gap between rows, m
+  rowGap: number               // clear gap between rows (or between east-west tables), m
   colGap: number               // gap between modules in a row, m
+  corridorEvery?: number       // add a maintenance corridor after every N rows (0 = none)
+  corridorM?: number           // corridor width, m (replaces the row gap where it falls)
+  eastWest?: boolean           // back-to-back tables: each row holds two modules facing opposite ways
 }
-/** Fills the usable area with module footprints on a grid aligned to rowAngle. Returns rectangles in the same XY plane. */
-export function placeModules(i: PlacementInput): Poly[] {
-  if (i.usable.length < 3) return []
+export interface PlacedModule { key: string; rect: Poly; row: number; col: number; back: boolean }
+
+/** Fills the usable area with module footprints on a grid aligned to rowAngle. Keys are stable grid positions. */
+export function placeGrid(i: PlacementInput): PlacedModule[] {
+  if (i.usable.length < 3 || !(i.moduleLength > 0) || !(i.moduleWidth > 0)) return []
   const along = i.portrait ? i.moduleWidth : i.moduleLength
   const upTilt = i.portrait ? i.moduleLength : i.moduleWidth
-  const depth = upTilt * Math.cos((i.tiltDeg * Math.PI) / 180) // footprint depth on plan
+  const one = upTilt * Math.cos((i.tiltDeg * Math.PI) / 180) // plan depth of one module
+  const depth = i.eastWest ? 2 * one : one
   const r = i.usable.map((p) => rot(p, -i.rowAngle))
   const xs = r.map((p) => p.x), ys = r.map((p) => p.y)
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
   const obs = i.obstacles.map((o) => o.map((p) => rot(p, -i.rowAngle)))
-  const out: Poly[] = []
-  const pitchY = depth + i.rowGap, pitchX = along + i.colGap
+  const out: PlacedModule[] = []
+  const pitchX = along + Math.max(0, i.colGap)
+  const every = Math.max(0, Math.floor(i.corridorEvery ?? 0)), corridor = Math.max(0, i.corridorM ?? 0)
   // Containment is checked on a footprint shrunk by 5 mm so modules that exactly fit up to the edge are kept.
   const e = 0.005
-  for (let y = y0; y + depth <= y1 + 1e-6; y += pitchY) {
-    for (let x = x0; x + along <= x1 + 1e-6; x += pitchX) {
-      const rect = [{ x, y }, { x: x + along, y }, { x: x + along, y: y + depth }, { x, y: y + depth }]
+  let y = y0
+  for (let row = 0; y + depth <= y1 + 1e-6 && row < 5000; row++) {
+    let col = 0
+    for (let x = x0; x + along <= x1 + 1e-6; x += pitchX, col++) {
       const probe = [{ x: x + e, y: y + e }, { x: x + along - e, y: y + e }, { x: x + along - e, y: y + depth - e }, { x: x + e, y: y + depth - e }]
       if (!rectInside(probe, r)) continue
       if (obs.some((o) => polygonsOverlap(probe, o))) continue
-      out.push(rect.map((p) => rot(p, i.rowAngle)))
+      const halves = i.eastWest ? [[y, y + one, false], [y + one, y + depth, true]] as const : [[y, y + depth, false]] as const
+      for (const [ya, yb, back] of halves) {
+        const rect = [{ x, y: ya }, { x: x + along, y: ya }, { x: x + along, y: yb }, { x, y: yb }]
+        out.push({ key: `${row}:${col}${back ? 'b' : ''}`, rect: rect.map((p) => rot(p, i.rowAngle)), row, col, back })
+      }
     }
+    const gap = every && (row + 1) % every === 0 ? Math.max(corridor, i.rowGap) : i.rowGap
+    y += depth + Math.max(0, gap)
   }
   return out
+}
+
+/** Module footprints only (kept for callers that need rectangles). */
+export const placeModules = (i: PlacementInput): Poly[] => placeGrid(i).map((m) => m.rect)
+
+/** A module rectangle centred on c, long side along angle (radians from +x) unless portrait-across. */
+export function moduleRect(c: XY, alongM: number, depthM: number, angle: number): Poly {
+  const h = [{ x: -alongM / 2, y: -depthM / 2 }, { x: alongM / 2, y: -depthM / 2 }, { x: alongM / 2, y: depthM / 2 }, { x: -alongM / 2, y: depthM / 2 }]
+  return h.map((p) => { const q = rot(p, angle); return { x: q.x + c.x, y: q.y + c.y } })
 }

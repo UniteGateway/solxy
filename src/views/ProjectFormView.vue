@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import SbHeader from '../solbid/SbHeader.vue'
 import { useProjectsStore, ValidationError } from '../stores/projects'
 import { PROJECT_STATUSES, SITE_TYPES, STATUS_ORDER, type Project, type ProjectInput, type SiteType } from '../solbid/types'
-import { fmtKWh, fmtKWp } from '../solbid/format'
+import { fmtDate, fmtKWh, fmtKWp } from '../solbid/format'
 import { geocodeAddress } from '../services/location'
 import { FEATURES } from '../config/features'
 
@@ -23,14 +23,16 @@ const f = reactive({ customerId: '', name: '', siteType: 'rcc_roof' as SiteType,
 const newCustomer = reactive({ open: false, name: '', phone: '', error: '' })
 const num = (s: string) => (s.trim() === '' ? undefined : Number(s))
 
+function fill(p: Project) {
+  Object.assign(f, { customerId: p.customerId, name: p.name, siteType: p.siteType, status: p.status, address: p.address ?? '', latitude: p.latitude?.toString() ?? '', longitude: p.longitude?.toString() ?? '',
+    targetKWp: p.targetKWp?.toString() ?? '', tariff: p.tariffPaisePerKWh != null ? String(p.tariffPaisePerKWh / 100) : '', monthlyUnits: p.monthlyUnitsKWh?.toString() ?? '', notes: p.notes ?? '' })
+}
 onMounted(async () => {
   await store.load()
   if (props.id) {
     project.value = store.projects.find((p) => p.id === props.id || p.code === props.id)
     if (!project.value) { notFound.value = true; return }
-    const p = project.value
-    Object.assign(f, { customerId: p.customerId, name: p.name, siteType: p.siteType, status: p.status, address: p.address ?? '', latitude: p.latitude?.toString() ?? '', longitude: p.longitude?.toString() ?? '',
-      targetKWp: p.targetKWp?.toString() ?? '', tariff: p.tariffPaisePerKWh != null ? String(p.tariffPaisePerKWh / 100) : '', monthlyUnits: p.monthlyUnitsKWh?.toString() ?? '', notes: p.notes ?? '' })
+    fill(project.value)
   } else if (store.customers.length === 1) f.customerId = store.customers[0].id
 })
 
@@ -64,6 +66,16 @@ async function findCoordinates() {
     geoNote.value = `Found: ${r.displayName}. Check it is the right place — you can adjust the coordinates.`
   } catch (e) { geoNote.value = (e as Error).message || 'Address not found. Enter the coordinates instead.' }
 }
+async function duplicate() {
+  if (!project.value) return
+  const p = await store.duplicateProject(project.value.id)
+  await router.push(`/projects/${p.id}`)
+  project.value = p; fill(p); message.value = `Duplicated as ${p.code}.`
+}
+async function restore(rev: number) {
+  if (!project.value || !confirm(`Restore version ${rev}? The current site layout and 3D design are replaced (save a version first to keep them).`)) return
+  project.value = await store.restoreRevision(project.value.id, rev); message.value = `Version ${rev} restored.`
+}
 async function remove() {
   if (!project.value || !confirm(`Delete project ${project.value.name}? Its design is deleted too.`)) return
   await store.deleteProject(project.value.id); router.push('/')
@@ -78,7 +90,7 @@ async function remove() {
       <template v-else>
         <section class="sb-hero"><div><p class="sb-eyebrow">{{ project ? project.code : 'New project' }}</p><h1>{{ project ? project.name : 'New project' }}</h1>
           <p v-if="project?.summary?.systemKWp" class="sb-lead">Designed {{ fmtKWp(project.summary.systemKWp) }}<template v-if="project.summary.annualKWh"> · {{ fmtKWh(project.summary.annualKWh) }} per year (estimate)</template></p></div>
-          <div v-if="project" class="sb-hero-actions"><button type="button" class="sb-btn" data-open-site @click="router.push(`/projects/${project.id}/site`)">Site layout</button><button type="button" class="sb-btn sb-btn-primary" @click="router.push(`/projects/${project.id}/design`)">Open 3D design</button></div>
+          <div v-if="project" class="sb-hero-actions"><button type="button" class="sb-btn" data-open-site @click="router.push(`/projects/${project.id}/site`)">Site layout</button><button type="button" class="sb-btn sb-btn-primary" @click="router.push(`/projects/${project.id}/design`)">Open 3D design</button><button type="button" class="sb-btn sb-btn-ghost" data-duplicate @click="duplicate">Duplicate</button></div>
         </section>
         <p v-if="message" class="sb-alert" role="status">{{ message }}</p>
         <form class="sb-card sb-form" data-form="project" @submit.prevent="save(false)">
@@ -125,6 +137,14 @@ async function remove() {
             <button v-if="project" type="button" class="sb-btn sb-btn-ghost sb-right" @click="remove">Delete project</button>
           </div>
         </form>
+        <section v-if="project && project.revisions?.length" class="sb-card" data-versions>
+          <h2>Design versions</h2>
+          <p class="sb-muted">Now editing version {{ project.revision ?? 1 }}. Restoring a version replaces the current site layout and 3D design.</p>
+          <ul class="sb-versions">
+            <li v-for="v in [...project.revisions].reverse()" :key="v.rev"><strong>Version {{ v.rev }}</strong> · {{ fmtDate(v.savedAt) }}<template v-if="v.note"> · {{ v.note }}</template><template v-if="v.site?.results"> · {{ v.site.results.panelCount }} modules, {{ fmtKWp(v.site.results.dcKWp) }}</template>
+              <button type="button" class="sb-link" @click="restore(v.rev)">Restore</button></li>
+          </ul>
+        </section>
       </template>
     </main>
   </div>

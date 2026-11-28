@@ -1,7 +1,7 @@
 // Server-side proxies used by the web build on Vercel (and testable without a server).
 // The Vite dev server keeps its own middleware for `npm run dev`; these mirror that behaviour for production.
 
-export interface ProxyResult { status: number; headers: Record<string, string>; body: string }
+export interface ProxyResult { status: number; headers: Record<string, string>; body: string | Uint8Array }
 type Fetch = typeof fetch
 
 const PVGIS_BASE = 'https://re.jrc.ec.europa.eu/api/v5_3'
@@ -48,7 +48,7 @@ export async function overpassProxy(queryString: string, fetchImpl: Fetch = fetc
 function json(status: number, data: unknown): ProxyResult { return { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, body: JSON.stringify(data) } }
 
 /** Minimal Node adapter shared by the Vercel function files. */
-export function send(res: { statusCode: number; setHeader(k: string, v: string): void; end(b: string): void }, r: ProxyResult) {
+export function send(res: { statusCode: number; setHeader(k: string, v: string): void; end(b: string | Uint8Array): void }, r: ProxyResult) {
   res.statusCode = r.status
   for (const [k, v] of Object.entries(r.headers)) res.setHeader(k, v)
   res.end(r.body)

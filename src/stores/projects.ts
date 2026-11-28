@@ -27,12 +27,15 @@ export const useProjectsStore = defineStore('projects', {
     async saveProject(input: ProjectInput, id?: string) { const p = await repository().saveProject(input, id); await this.load(); return p },
     async deleteProject(id: string) { await repository().deleteProject(id); await this.load() },
     async setStatus(p: Project, status: ProjectStatus) {
-      const { id, code, createdAt, updatedAt, design, summary, site, ...input } = p
-      void code; void createdAt; void updatedAt; void design; void summary; void site
+      const { id, code, createdAt, updatedAt, design, summary, site, revision, revisions, ...input } = p
+      void code; void createdAt; void updatedAt; void design; void summary; void site; void revision; void revisions
       await this.saveProject({ ...input, status }, id)
     },
     async saveDesign(id: string, design: Record<string, unknown>, summary?: DesignSummary) { await repository().saveDesign(id, design, summary) },
     async saveSite(id: string, site: SiteLayout) { await repository().saveSite(id, site); await this.load() },
+    async saveRevision(id: string, note?: string) { const p = await repository().saveRevision(id, note); await this.load(); return p },
+    async restoreRevision(id: string, rev: number) { const p = await repository().restoreRevision(id, rev); await this.load(); return p },
+    async duplicateProject(id: string) { const p = await repository().duplicateProject(id); await this.load(); return p },
   },
 })
 export { ValidationError }

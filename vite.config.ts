@@ -2,7 +2,7 @@ import { defineConfig, type PluginOption } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { promises as fs, createReadStream } from 'node:fs'
 import { resolve } from 'node:path'
-import { solarBuilding } from './api/_lib/solar'
+import { solarEnv, solarRoute } from './api/_lib/solar'
 
 const CONFIG_PATH = resolve(__dirname, 'solix.config.json')
 const APK_PATH = resolve(__dirname, 'android/app/build/outputs/apk/debug/app-debug.apk')
@@ -174,9 +174,10 @@ function configApi(): PluginOption {
       // ── Google Solar API (dev) ────────────────────────────────────
       // Same handler as the Vercel function api/solar/building.ts; the key
       // stays in the dev server's environment (GOOGLE_SOLAR_API_KEY).
-      server.middlewares.use('/api/solar/building', async (req, res) => {
+      server.middlewares.use('/api/solar', async (req, res) => {
         if (req.method !== 'GET') { res.statusCode = 405; return res.end() }
-        const r = await solarBuilding((req.url ?? '').replace(/^[\/?]+/, ''), process.env.GOOGLE_SOLAR_API_KEY)
+        const u = new URL(req.url ?? '/', 'http://local')
+        const r = await solarRoute({ path: u.pathname, query: u.search.slice(1), ip: req.socket.remoteAddress, origin: req.headers.origin, host: req.headers.host }, solarEnv())
         res.statusCode = r.status
         for (const [k, v] of Object.entries(r.headers)) res.setHeader(k, v)
         res.end(r.body)
